@@ -12,7 +12,7 @@ body{margin:0;color:var(--tx);font:15px/1.55 Inter,system-ui,-apple-system,"Sego
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) body{background:linear-gradient(180deg,#12212b 0,var(--bg) 320px) var(--bg)}}
 :root[data-theme="dark"] body{background:linear-gradient(180deg,#12212b 0,var(--bg) 320px) var(--bg)}
 main{max-width:1040px;margin:0 auto;padding:18px 14px 56px}
-main::after{content:"\00a9  OpsSaathi Solutions Private Limited  \00b7  HR & Operations Services";display:block;text-align:center;color:var(--mut);font-size:12px;margin-top:26px}
+main::after{content:"\00a9  OpsSaathi Solutions Private Limited  \00b7  HR & Operations Services  \00b7  v8-Dec-2026";display:block;text-align:center;color:var(--mut);font-size:12px;margin-top:26px}
 h1{font-size:22px;margin:0;letter-spacing:.2px}
 h2{font-size:17px;margin:0 0 12px;display:flex;align-items:center;gap:9px}
 h2::before{content:"";width:5px;height:1.05em;border-radius:4px;background:linear-gradient(180deg,var(--or),var(--g2));flex:none}
@@ -66,6 +66,9 @@ const LOGO_I='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAB5CAMAAADF5hVF
 const $=id=>document.getElementById(id);try{const lk=document.createElement('link');lk.rel='icon';lk.href=LOGO_I;document.head.appendChild(lk)}catch(e){}
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let db,E=[],A=[],Lv=[],H=[],holY='',me=null,tab='day',ld={e:0,a:0,l:0,h:0},dirty=0,note='',slow=0,forceSetup=0,seeded=false;
+const showErr=m=>{note=m;slow=1;try{render(1)}catch(x){const r=document.getElementById('root');if(r)r.innerHTML='<p class="err">'+esc(m)+'</p>'}};
+window.addEventListener('error',e=>showErr('Script error: '+e.message));
+window.addEventListener('unhandledrejection',e=>showErr('Error: '+String((e.reason&&e.reason.message)||e.reason)));
 const pad=n=>String(n).padStart(2,'0'),ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const tm=s=>s?new Date(s).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}):'';
 const fd=s=>{if(!s)return '';const [y,m,d]=s.split('-');return d+'-'+m+'-'+y};
@@ -73,7 +76,7 @@ const hrs=a=>a&&a.in&&a.out?((new Date(a.out)-new Date(a.in))/36e5).toFixed(2):'
 const TYPES=['Casual Leave','Sick Leave','Earned Leave','Half Day','Leave Without Pay','Work From Home'];
 const SB_URL='https://yqxoqyexjgfesttjqjbo.supabase.co',SB_KEY='sb_publishable_Wi8UMz2YMBszf2CxYizRBQ_E9S5jugY';
 function supaDb(url,key){const HD={apikey:key,'Content-Type':'application/json'},subs={},last={};
-  const call=async(p,o)=>{const r=await fetch(url+'/rest/v1/'+p,Object.assign({headers:HD},o));if(!r.ok){let m='';try{m=await r.text()}catch(e){}throw new Error('Database error '+r.status+' '+m.slice(0,200))}return r};
+  const call=async(p,o)=>{const r=await fetch(url+'/rest/v1/'+p,Object.assign({headers:HD,signal:(typeof AbortSignal!=='undefined'&&AbortSignal.timeout)?AbortSignal.timeout(20000):undefined},o));if(!r.ok){let m='';try{m=await r.text()}catch(e){}throw new Error('Database error '+r.status+' '+m.slice(0,200))}return r};
   async function pull(n){try{let rows=[];for(let o=0;;o+=1000){const b=await (await call('hrms_docs?select=id,data&coll=eq.'+n+'&order=id&limit=1000&offset='+o)).json();rows=rows.concat(b);if(b.length<1000)break}
     const sig=JSON.stringify(rows);if(sig===last[n])return;last[n]=sig;const snap={docs:rows.map(x=>({id:x.id,exists:true,data:()=>x.data}))};(subs[n]||[]).forEach(s=>s.f(snap))}catch(e){(subs[n]||[]).forEach(s=>s.e&&s.e(e))}}
   const all=()=>Object.keys(subs).forEach(pull);
@@ -117,7 +120,7 @@ async function seedSuper(){try{const h=await hash('SUPERADMIN','1995'),x=emp('SU
 function render(f){
   if(!f&&/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)){dirty=1;return}
   dirty=0;const R=$('root');
-  if(!(ld.e&&ld.a&&ld.l&&ld.h)){R.innerHTML='<p class="mut">'+(slow?'Still loading. Check that you are signed in to Claude and refresh.':'Loading…')+'</p>';return}
+  if(!(ld.e&&ld.a&&ld.l&&ld.h)){R.innerHTML='<p class="mut">'+(slow?'Still loading. Loaded: '+['e','a','l','h'].map(k=>k+(ld[k]?' ok':' waiting')).join(', ')+'. '+esc(note)+' Try a hard refresh (Ctrl+F5).':'Loading…')+'</p>';return}
   if(!seeded){seeded=true;seedSuper()}
   if(me){const x=emp(me.id);if(!x||x.active===false){me=null}else me=x}
   if(!me){R.innerHTML=login();return}
