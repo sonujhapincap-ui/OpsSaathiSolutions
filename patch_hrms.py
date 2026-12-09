@@ -20,6 +20,10 @@ const wr=(n,id)=>({
  async update(d){const nd=Object.assign({},rows[n][id]||{},d),r=await sb.from('hrms_docs').update({data:nd}).eq('coll',n).eq('id',id).select('id');if(r.error)throw new Error(r.error.message);if(!r.data||!r.data.length)throw new Error('Not permitted or record not found.');rows[n][id]=nd;push(n);render()},
  async delete(){const r=await sb.from('hrms_docs').delete().eq('coll',n).eq('id',id);if(r.error)throw new Error(r.error.message);delete rows[n][id];push(n);render()}});
 db={collection:n=>({doc:id=>wr(n,id)})};
+const activeCount=()=>E.filter(x=>x.role!=='superadmin'&&x.role!=='admin'&&coOf(x)===coOf(me)&&x.active!==false).length;
+const limitOf=()=>{const a=emp(coOf(me));return a&&a.maxEmployees!=null?a.maxEmployees:null};
+const limitTxt=()=>{const L=limitOf();return activeCount()+' active'+(L==null?' (no limit set)':' of '+L+' allowed')};
+const limitMsg=L=>'Employee limit reached ('+L+'). Please contact the Super Admin to increase it.';
 async function fn(body){const r=await sb.functions.invoke('hrms-admin',{body});if(r.error){let m=r.error.message;try{const j=await r.error.context.json();if(j&&j.error)m=j.error}catch(e){}return m}return r.data&&r.data.error?r.data.error:''}
 async function start(id){me={id};authed=true;ld={e:0,a:0,l:0,h:0};render(1);try{await loadAll();listen()}catch(e){note='Database error: '+(e.message||e);COLS.forEach(n=>ld[KEY[n]]=1)}render(1)}
 async function doLogout(){me=null;authed=false;if(chan){try{sb.removeChannel(chan)}catch(e){}chan=null}try{await sb.auth.signOut()}catch(e){}rows={employees:{},attendance:{},leaves:{},holidays:{}};E=[];A=[];Lv=[];H=[];ld={e:0,a:0,l:0,h:0}}
@@ -76,13 +80,26 @@ def main():
         "<p><button data-a=\"login\">Log in</button> <button class=\"s\" data-a=\"showSetup\">First-time setup</button></p>")
     # server-side user management
     cut("  try{await db.collection('employees').doc(i).set({name:n,co:me.id,", " async resetPin(){",
-        "  const m=await fn({action:'createEmployee',id:i,name:n,pin:p,role:$('nr').value,managerId:$('nm').value,dept:$('nd').value.trim(),branch:$('nb').value.trim(),joined:$('nj').value||ymd(new Date())});if(m)return er(m);await loadAll();['ni','nn','nd','nb','np'].forEach(k=>$(k).value='');er('Created '+i+'. Share the ID and PIN with the employee.')},\n")
+        "  const L=limitOf();if(L!=null&&activeCount()>=L)return er(limitMsg(L));\n  const m=await fn({action:'createEmployee',id:i,name:n,pin:p,role:$('nr').value,managerId:$('nm').value,dept:$('nd').value.trim(),branch:$('nb').value.trim(),joined:$('nj').value||ymd(new Date())});if(m)return er(m);await loadAll();['ni','nn','nd','nb','np'].forEach(k=>$(k).value='');er('Created '+i+'. Share the ID and PIN with the employee.')},\n")
     cut("  try{await db.collection('employees').doc(i).update({pin:await hash(i,p)});pinMsg=", " async tog(d){",
         "  const m=await fn({action:'resetPin',id:i,pin:p});pinMsg=m?'Could not reset: '+m:'PIN reset for '+t.name+' ('+i+').';render(1)},\n")
     cut("  try{await db.collection('employees').doc(i).set({name:n,company:c,", " editRules(d){",
-        "  const m=await fn({action:'createAdmin',id:i,company:c,name:n,pin:p,rules:R});if(m)return er(m);await loadAll();['sa_i','sa_c','sa_n','sa_p'].forEach(k=>$(k).value='');er('Admin '+i+' created for '+c+'.')},\n")
+        "  const mv=$('sa_m').value.trim(),mx=mv===''?null:parseInt(mv,10);if(mx!==null&&(isNaN(mx)||mx<0))return er('Employee limit must be 0 or more, or blank for no limit.');\n  const m=await fn({action:'createAdmin',id:i,company:c,name:n,pin:p,rules:R,maxEmployees:mx});if(m)return er(m);await loadAll();['sa_i','sa_c','sa_n','sa_p'].forEach(k=>$(k).value='');er('Admin '+i+' created for '+c+'.')},\n")
     cut("  try{await db.collection('employees').doc(i).update({pin:await hash(i,p)});$('sa_rp')", " hy(d){",
         "  const r=await fn({action:'resetPin',id:i,pin:p});if(r){m.textContent=r;return}$('sa_rp').value='';m.textContent='PIN reset for '+i+'.'},\n")
+    # ---- employee limit (set by Super Admin per company) ----
+    rep("fld('PIN (min 4)','sa_p','text')+'</div>'+rulesForm('cr_',DEF)",
+        "fld('PIN (min 4)','sa_p','text')+fld('Max active employees (blank = no limit)','sa_m','number','min=\"0\" step=\"1\"')+'</div>'+rulesForm('cr_',DEF)")
+    rep("""fld('Company name','ec_n','text','value="'+esc(ed.company||'')+'"')+'</div>'""",
+        """fld('Company name','ec_n','text','value="'+esc(ed.company||'')+'"')+fld('Max active employees (blank = no limit)','ec_m','number','min="0" step="1" value="'+(ed.maxEmployees==null?'':ed.maxEmployees)+'"')+'</div>'""")
+    rep("tbl(['ID','Company','Admin','Status',''],ad.map(x=>'<tr><td>'+esc(x.id)+'</td><td>'+esc(x.company||'')+'</td><td>'+esc(x.name)+'</td>",
+        "tbl(['ID','Company','Admin','Employee limit','Status',''],ad.map(x=>'<tr><td>'+esc(x.id)+'</td><td>'+esc(x.company||'')+'</td><td>'+esc(x.name)+'</td><td>'+(x.maxEmployees==null?'No limit':x.maxEmployees)+'</td>")
+    rep("rulesSummary(me)+'</p></div>",
+        "rulesSummary(me)+'</p><p class=\"mut\"><b>Employee limit:</b> '+limitTxt()+'</p></div>")
+    rep("try{await db.collection('employees').doc(d.i).update({active:x.active===false})}catch(e){note=e.message}},",
+        "if(x.active===false){const L=limitOf();if(L!=null&&activeCount()>=L){note=limitMsg(L);render(1);return}}try{await db.collection('employees').doc(d.i).update({active:x.active===false})}catch(e){note=e.message;render(1)}},")
+    rep("try{await db.collection('employees').doc(editCo).update({rules:R,company:c});editCo='';render(1)}catch(e){m.textContent=e.message}},",
+        "const mv=$('ec_m').value.trim(),mx=mv===''?null:parseInt(mv,10);if(mx!==null&&(isNaN(mx)||mx<0)){m.textContent='Employee limit must be 0 or more, or blank for no limit.';return}\n  try{await db.collection('employees').doc(editCo).update({rules:R,company:c,maxEmployees:mx});editCo='';render(1)}catch(e){m.textContent=e.message}},")
     open(out, 'w', encoding='utf-8').write(s)
     print('OK -> ' + out)
 
