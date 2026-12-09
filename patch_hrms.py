@@ -68,6 +68,59 @@ NEW_ACTS = r""" async setup(){const n=$('sn').value.trim(),i=$('si').value.trim(
   try{await db.collection('employees').doc(x.id).update({name:n,dept:$('ee_d').value.trim(),branch:$('ee_b').value.trim(),joined:j,role:r,managerId:mg});editEmpId='';render(1)}catch(e){m.textContent=e.message}},
 """
 
+NEW_CSS = r"""@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+:root{--bg:#f3f2ff;--card:rgba(255,255,255,.84);--tx:#1d1a3b;--mut:#66638c;--ac:#6d5dfc;--grad:linear-gradient(135deg,#6366f1 0%,#8b5cf6 55%,#d946ef 100%);--bd:rgba(109,93,252,.16);--th:rgba(109,93,252,.09);--hov:rgba(109,93,252,.06);--ok:#059669;--er:#e11d48;--wn:#d97706;--sh:0 12px 32px -14px rgba(76,64,200,.32),0 2px 6px rgba(76,64,200,.06);--bgimg:radial-gradient(900px 520px at 6% -6%,rgba(139,92,246,.24),transparent 60%),radial-gradient(800px 480px at 100% 0%,rgba(34,211,238,.2),transparent 55%),radial-gradient(700px 520px at 50% 112%,rgba(236,72,153,.15),transparent 60%);box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0a0e1f;--card:rgba(22,27,54,.74);--tx:#eaeefc;--mut:#98a2cc;--ac:#8b8cff;--bd:rgba(255,255,255,.09);--th:rgba(139,140,255,.13);--hov:rgba(139,140,255,.08);--ok:#34d399;--er:#fb7185;--wn:#fbbf24;--sh:0 16px 38px -16px rgba(0,0,0,.75);--bgimg:radial-gradient(900px 520px at 6% -6%,rgba(99,102,241,.38),transparent 60%),radial-gradient(800px 480px at 100% 0%,rgba(14,165,233,.24),transparent 55%),radial-gradient(700px 520px at 50% 112%,rgba(217,70,239,.22),transparent 60%);color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0a0e1f;--card:rgba(22,27,54,.74);--tx:#eaeefc;--mut:#98a2cc;--ac:#8b8cff;--bd:rgba(255,255,255,.09);--th:rgba(139,140,255,.13);--hov:rgba(139,140,255,.08);--ok:#34d399;--er:#fb7185;--wn:#fbbf24;--sh:0 16px 38px -16px rgba(0,0,0,.75);--bgimg:radial-gradient(900px 520px at 6% -6%,rgba(99,102,241,.38),transparent 60%),radial-gradient(800px 480px at 100% 0%,rgba(14,165,233,.24),transparent 55%),radial-gradient(700px 520px at 50% 112%,rgba(217,70,239,.22),transparent 60%);color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;min-height:100vh;background-color:var(--bg);background-image:var(--bgimg);background-attachment:fixed;color:var(--tx);font:15px/1.55 'Plus Jakarta Sans',system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:1080px;margin:0 auto;padding:18px 14px 56px}
+h1{font-size:22px;margin:0;font-weight:800;letter-spacing:-.02em;background:var(--grad);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent}
+h2{font-size:17px;margin:0 0 12px;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:9px}
+h2::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:var(--grad);box-shadow:0 0 0 4px rgba(139,92,246,.2)}
+.mut{color:var(--mut);font-size:13px}
+.card{position:relative;overflow:hidden;background:var(--card);-webkit-backdrop-filter:blur(14px) saturate(140%);backdrop-filter:blur(14px) saturate(140%);border:1px solid var(--bd);border-radius:18px;padding:18px;margin-bottom:16px;box-shadow:var(--sh);animation:rise .45s ease both}
+.card::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:var(--grad)}
+.card[style*="max-width"]{box-shadow:0 34px 70px -24px rgba(99,102,241,.5),var(--sh)}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+label{display:block;font-size:12.5px;font-weight:600;color:var(--mut);letter-spacing:.02em;margin:0 0 5px}
+input[type=checkbox]{width:auto;accent-color:var(--ac)}
+.logo{background:#fff;border-radius:12px;padding:4px;height:50px;width:auto;box-shadow:0 6px 16px -6px rgba(0,0,0,.35)}
+.brand{display:flex;align-items:center;gap:14px}
+input,select,textarea{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--bd);border-radius:12px;background:rgba(127,127,170,.08);color:var(--tx);font:inherit;transition:border-color .15s,box-shadow .15s,background .15s}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ac);background:rgba(127,127,170,.04);box-shadow:0 0 0 4px rgba(124,108,252,.22)}
+button{background:var(--grad);color:#fff;border:0;border-radius:12px;padding:10px 16px;font-family:inherit;font-weight:600;font-size:14px;cursor:pointer;box-shadow:0 10px 20px -10px rgba(99,102,241,.85);transition:transform .15s,box-shadow .15s,filter .15s,background .15s}
+button:hover{transform:translateY(-1px);filter:brightness(1.08)}
+button:active{transform:translateY(0)}
+button:focus-visible{outline:3px solid rgba(124,108,252,.5);outline-offset:2px}
+button.s{background:transparent;color:var(--ac);border:1px solid var(--bd);box-shadow:none}
+button.s:hover{background:var(--th);border-color:var(--ac);filter:none}
+button.g{background:linear-gradient(135deg,#10b981,#059669);box-shadow:0 10px 20px -10px rgba(5,150,105,.85)}
+button.r{background:linear-gradient(135deg,#fb7185,#e11d48);box-shadow:0 10px 20px -10px rgba(225,29,72,.85)}
+button:disabled{opacity:.45;cursor:default;transform:none;filter:none;box-shadow:none}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px;padding:12px 16px;background:var(--card);-webkit-backdrop-filter:blur(14px) saturate(140%);backdrop-filter:blur(14px) saturate(140%);border:1px solid var(--bd);border-radius:18px;box-shadow:var(--sh)}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px;padding:6px;background:var(--card);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border:1px solid var(--bd);border-radius:16px;box-shadow:var(--sh)}
+.tabs button{border-radius:11px;padding:8px 15px}
+.tabs button.s{background:transparent;color:var(--mut);border:1px solid transparent}
+.tabs button.s:hover{color:var(--ac);background:var(--th);border-color:transparent}
+.card .tabs{padding:0;background:transparent;border:0;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+.tw{overflow-x:auto;border:1px solid var(--bd);border-radius:14px}
+table{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap}
+th,td{padding:9px 12px;border-bottom:1px solid var(--bd);text-align:left}
+th{background:var(--th);font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
+tr:last-child td{border-bottom:0}
+tr:hover td{background:var(--hov)}
+.k{position:relative;border:1px solid var(--bd);border-radius:16px;padding:14px 16px;background:linear-gradient(160deg,var(--th),transparent 70%)}
+.k b{display:block;font-size:28px;font-weight:800;letter-spacing:-.02em;margin-top:2px}
+.p{color:var(--wn)}.ap{color:var(--ok)}.rj{color:var(--er)}
+.err{color:var(--er);font-size:13px;font-weight:600;margin-top:8px}
+a{color:var(--ac);font-weight:600}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}.row>div{flex:1;min-width:140px}
+@media (max-width:560px){main{padding:12px 10px 48px}.card{padding:14px;border-radius:16px}h1{font-size:19px}}
+@media (prefers-reduced-motion:reduce){.card{animation:none}button{transition:none}}
+"""
+
 def main():
     src, out = sys.argv[1], (sys.argv[2] if len(sys.argv) > 2 else 'index.html')
     s = open(src, encoding='utf-8').read().replace('\r\n', '\n')
@@ -102,6 +155,8 @@ def main():
         "  const mv=$('sa_m').value.trim(),mx=mv===''?null:parseInt(mv,10);if(mx!==null&&(isNaN(mx)||mx<0))return er('Employee limit must be 0 or more, or blank for no limit.');\n  const m=await fn({action:'createAdmin',id:i,company:c,name:n,pin:p,rules:R,maxEmployees:mx});if(m)return er(m);await loadAll();['sa_i','sa_c','sa_n','sa_p'].forEach(k=>$(k).value='');er('Admin '+i+' created for '+c+'.')},\n")
     cut("  try{await db.collection('employees').doc(i).update({pin:await hash(i,p)});$('sa_rp')", " hy(d){",
         "  const r=await fn({action:'resetPin',id:i,pin:p});if(r){m.textContent=r;return}$('sa_rp').value='';m.textContent='PIN reset for '+i+'.'},\n")
+    # ---- new look (colours, cards, buttons, tables) ----
+    cut('<style>\n:root{--bg:', '</style></head>', '<style>\n' + NEW_CSS)
     # ---- employee limit (set by Super Admin per company) ----
     rep("fld('PIN (min 4)','sa_p','text')+'</div>'+rulesForm('cr_',DEF)",
         "fld('PIN (min 4)','sa_p','text')+fld('Max active employees (blank = no limit)','sa_m','number','min=\"0\" step=\"1\"')+'</div>'+rulesForm('cr_',DEF)")
