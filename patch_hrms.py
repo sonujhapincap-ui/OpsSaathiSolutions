@@ -24,6 +24,10 @@ const activeCount=()=>E.filter(x=>x.role!=='superadmin'&&x.role!=='admin'&&coOf(
 const limitOf=()=>{const a=emp(coOf(me));return a&&a.maxEmployees!=null?a.maxEmployees:null};
 const limitTxt=()=>{const L=limitOf();return activeCount()+' active'+(L==null?' (no limit set)':' of '+L+' allowed')};
 const limitMsg=L=>'Employee limit reached ('+L+'). Please contact the Super Admin to increase it.';
+let editEmpId='';
+const editEmpCard=()=>{const x=editEmpId&&emp(editEmpId);if(!x||x.role==='admin'||x.role==='superadmin'||coOf(x)!==coOf(me))return '';
+ const mg=E.filter(y=>(y.role==='manager'||y.role==='admin')&&y.active!==false&&coOf(y)===coOf(me)&&y.id!==x.id);
+ return '<div class="card"><h2>Edit employee: '+esc(x.name)+' ('+esc(x.id)+')</h2><div class="row">'+fld('Name','ee_n','text','value="'+esc(x.name)+'"')+fld('Department','ee_d','text','value="'+esc(x.dept||'')+'"')+fld('Branch Name','ee_b','text','list="brl" value="'+esc(x.branch||'')+'"')+fld('Joining date','ee_j','date','value="'+esc(x.joined||x.created||'')+'"')+'<div><label for="ee_r">Role</label><select id="ee_r"><option value="employee"'+(x.role==='employee'?' selected':'')+'>Employee</option><option value="manager"'+(x.role==='manager'?' selected':'')+'>Manager</option></select></div><div><label for="ee_m">Reporting manager</label><select id="ee_m"><option value="">- None (Admin approves) -</option>'+mg.map(y=>'<option value="'+esc(y.id)+'"'+(x.managerId===y.id?' selected':'')+'>'+esc(y.name)+' ('+esc(y.id)+')</option>').join('')+'</select></div></div><p class="mut">Changing the joining date changes the leave balance calculation. The employee ID cannot be changed. Use Reset PIN to change a PIN.</p><p class="row"><button data-a="saveEmp">Save changes</button><button class="s" data-a="closeEmp">Cancel</button></p><div class="err" id="er5"></div></div>'};
 async function fn(body){const r=await sb.functions.invoke('hrms-admin',{body});if(r.error){let m=r.error.message;try{const j=await r.error.context.json();if(j&&j.error)m=j.error}catch(e){}return m}return r.data&&r.data.error?r.data.error:''}
 async function start(id){me={id};authed=true;ld={e:0,a:0,l:0,h:0};render(1);try{await loadAll();listen()}catch(e){note='Database error: '+(e.message||e);COLS.forEach(n=>ld[KEY[n]]=1)}render(1)}
 async function doLogout(){me=null;authed=false;if(chan){try{sb.removeChannel(chan)}catch(e){}chan=null}try{await sb.auth.signOut()}catch(e){}rows={employees:{},attendance:{},leaves:{},holidays:{}};E=[];A=[];Lv=[];H=[];ld={e:0,a:0,l:0,h:0}}
@@ -51,6 +55,17 @@ NEW_ACTS = r""" async setup(){const n=$('sn').value.trim(),i=$('si').value.trim(
  showSetup(){showSetup=true;note='';render(1)},
  hideSetup(){showSetup=false;render(1)},
  async changePin(){const p=$('cp_p').value,m=$('cp_m');if(p.length<4){m.textContent='PIN must be at least 4 characters.';return}const r=await sb.auth.updateUser({password:PW(p)});m.textContent=r.error?r.error.message:'PIN changed.';if(!r.error)$('cp_p').value=''},
+ editEmp(d){editEmpId=d.i;render(1)},
+ closeEmp(){editEmpId='';render(1)},
+ async saveEmp(){const x=emp(editEmpId),m=$('er5');if(me.role!=='admin'||!x||x.role==='admin'||x.role==='superadmin'||coOf(x)!==me.id)return;
+  const n=$('ee_n').value.trim(),r=$('ee_r').value,mg=$('ee_m').value,j=$('ee_j').value;
+  if(!n){m.textContent='Name is required.';return}
+  if(!j){m.textContent='Joining date is required.';return}
+  if(!['employee','manager'].includes(r))return;
+  if(mg===x.id){m.textContent='A person cannot report to themselves.';return}
+  if(x.role==='manager'&&r==='employee'&&E.some(y=>y.managerId===x.id&&y.active!==false)){m.textContent='This manager still has people reporting to them. Change their reporting manager first.';return}
+  m.textContent='Saving...';
+  try{await db.collection('employees').doc(x.id).update({name:n,dept:$('ee_d').value.trim(),branch:$('ee_b').value.trim(),joined:j,role:r,managerId:mg});editEmpId='';render(1)}catch(e){m.textContent=e.message}},
 """
 
 def main():
@@ -100,6 +115,11 @@ def main():
         "if(x.active===false){const L=limitOf();if(L!=null&&activeCount()>=L){note=limitMsg(L);render(1);return}}try{await db.collection('employees').doc(d.i).update({active:x.active===false})}catch(e){note=e.message;render(1)}},")
     rep("try{await db.collection('employees').doc(editCo).update({rules:R,company:c});editCo='';render(1)}catch(e){m.textContent=e.message}},",
         "const mv=$('ec_m').value.trim(),mx=mv===''?null:parseInt(mv,10);if(mx!==null&&(isNaN(mx)||mx<0)){m.textContent='Employee limit must be 0 or more, or blank for no limit.';return}\n  try{await db.collection('employees').doc(editCo).update({rules:R,company:c,maxEmployees:mx});editCo='';render(1)}catch(e){m.textContent=e.message}},")
+    # ---- admin can edit employee details ----
+    rep("""<button class="s" data-a="tog" data-i="'+esc(x.id)+'">""",
+        """<button class="s" data-a="editEmp" data-i="'+esc(x.id)+'">Edit</button> <button class="s" data-a="tog" data-i="'+esc(x.id)+'">""")
+    rep("""<div class="card"><h2>Create employee ID</h2>""",
+        """'+editEmpCard()+'<div class="card"><h2>Create employee ID</h2>""")
     open(out, 'w', encoding='utf-8').write(s)
     print('OK -> ' + out)
 
