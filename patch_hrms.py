@@ -4,14 +4,15 @@ Converts the OpsSaathi HRMS page from the Claude-artifact database to Supabase.
 Your logos and all other code are kept untouched."""
 import sys
 
-CDN = '<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>\n<script>\nconst LOGO='
+CDN = '<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>\n<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>\n<script>\nconst LOGO='
 
 NEW_INIT = r"""const SB_URL='https://yqxoqyexjgfesttjqjbo.supabase.co',SB_KEY='sb_publishable_Wi8UMz2YMBszf2CxYizRBQ_E9S5jugY';
 const sb=supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true}});
 const emailOf=i=>i.toLowerCase()+'@opssaathi.example.com',PW=p=>'ops-'+p;
-const COLS=['employees','attendance','leaves','holidays'],KEY={employees:'e',attendance:'a',leaves:'l',holidays:'h'};
-const SET={employees:x=>E=x,attendance:x=>A=x,leaves:x=>Lv=x,holidays:x=>H=x};
-let rows={employees:{},attendance:{},leaves:{},holidays:{}},authed=false,authReady=false,showSetup=false,chan=null;
+const COLS=['employees','attendance','leaves','holidays','salary','payroll'],KEY={employees:'e',attendance:'a',leaves:'l',holidays:'h',salary:'s',payroll:'p'};
+let SAL=[],PAY=[];
+const SET={employees:x=>E=x,attendance:x=>A=x,leaves:x=>Lv=x,holidays:x=>H=x,salary:x=>SAL=x,payroll:x=>PAY=x};
+let rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{}},authed=false,authReady=false,showSetup=false,chan=null;
 const push=n=>{SET[n](Object.keys(rows[n]).map(id=>Object.assign({id},rows[n][id])));ld[KEY[n]]=1};
 async function loadAll(){for(const n of COLS){let from=0;const o={};for(;;){const r=await sb.from('hrms_docs').select('id,data').eq('coll',n).range(from,from+999);if(r.error)throw new Error(r.error.message);r.data.forEach(x=>o[x.id]=x.data);if(r.data.length<1000)break;from+=1000}rows[n]=o;push(n)}}
 function listen(){if(chan)return;chan=sb.channel('hrms').on('postgres_changes',{event:'*',schema:'public',table:'hrms_docs'},p=>{const r=p.eventType==='DELETE'?p.old:p.new;if(!r||!rows[r.coll])return;if(p.eventType==='DELETE')delete rows[r.coll][r.id];else rows[r.coll][r.id]=r.data;push(r.coll);render()}).subscribe()}
@@ -27,10 +28,10 @@ const limitMsg=L=>'Employee limit reached ('+L+'). Please contact the Super Admi
 let editEmpId='';
 const editEmpCard=()=>{const x=editEmpId&&emp(editEmpId);if(!x||x.role==='admin'||x.role==='superadmin'||coOf(x)!==coOf(me))return '';
  const mg=E.filter(y=>(y.role==='manager'||y.role==='admin')&&y.active!==false&&coOf(y)===coOf(me)&&y.id!==x.id);
- return '<div class="card"><h2>Edit employee: '+esc(x.name)+' ('+esc(x.id)+')</h2><div class="row">'+fld('Name','ee_n','text','value="'+esc(x.name)+'"')+fld('Department','ee_d','text','value="'+esc(x.dept||'')+'"')+fld('Branch Name','ee_b','text','list="brl" value="'+esc(x.branch||'')+'"')+fld('Joining date','ee_j','date','value="'+esc(x.joined||x.created||'')+'"')+'<div><label for="ee_r">Role</label><select id="ee_r"><option value="employee"'+(x.role==='employee'?' selected':'')+'>Employee</option><option value="manager"'+(x.role==='manager'?' selected':'')+'>Manager</option></select></div><div><label for="ee_m">Reporting manager</label><select id="ee_m"><option value="">- None (Admin approves) -</option>'+mg.map(y=>'<option value="'+esc(y.id)+'"'+(x.managerId===y.id?' selected':'')+'>'+esc(y.name)+' ('+esc(y.id)+')</option>').join('')+'</select></div></div><p class="mut">Changing the joining date changes the leave balance calculation. The employee ID cannot be changed. Use Reset PIN to change a PIN.</p><p class="row"><button data-a="saveEmp">Save changes</button><button class="s" data-a="closeEmp">Cancel</button></p><div class="err" id="er5"></div></div>'};
+ return '<div class="card"><h2>Edit employee: '+esc(x.name)+' ('+esc(x.id)+')</h2><div class="row">'+fld('Name','ee_n','text','value="'+esc(x.name)+'"')+fld('Department','ee_d','text','value="'+esc(x.dept||'')+'"')+fld('Branch Name','ee_b','text','list="brl" value="'+esc(x.branch||'')+'"')+fld('Joining date','ee_j','date','value="'+esc(x.joined||x.created||'')+'"')+'<div><label for="ee_r">Role</label><select id="ee_r"><option value="employee"'+(x.role==='employee'?' selected':'')+'>Employee</option><option value="manager"'+(x.role==='manager'?' selected':'')+'>Manager</option></select></div><div><label for="ee_m">Reporting manager</label><select id="ee_m"><option value="">- None (Admin approves) -</option>'+mg.map(y=>'<option value="'+esc(y.id)+'"'+(x.managerId===y.id?' selected':'')+'>'+esc(y.name)+' ('+esc(y.id)+')</option>').join('')+'</select></div></div>'+salForm('es_',SAL.find(s=>s.empId===x.id))+'<p class="mut">Changing the joining date changes the leave balance calculation. The employee ID cannot be changed. Use Reset PIN to change a PIN.</p><p class="row"><button data-a="saveEmp">Save changes</button><button class="s" data-a="closeEmp">Cancel</button></p><div class="err" id="er5"></div></div>'};
 async function fn(body){const r=await sb.functions.invoke('hrms-admin',{body});if(r.error){let m=r.error.message;try{const j=await r.error.context.json();if(j&&j.error)m=j.error}catch(e){}return m}return r.data&&r.data.error?r.data.error:''}
-async function start(id){me={id};authed=true;ld={e:0,a:0,l:0,h:0};render(1);try{await loadAll();listen()}catch(e){note='Database error: '+(e.message||e);COLS.forEach(n=>ld[KEY[n]]=1)}render(1)}
-async function doLogout(){me=null;authed=false;if(chan){try{sb.removeChannel(chan)}catch(e){}chan=null}try{await sb.auth.signOut()}catch(e){}rows={employees:{},attendance:{},leaves:{},holidays:{}};E=[];A=[];Lv=[];H=[];ld={e:0,a:0,l:0,h:0}}
+async function start(id){me={id};authed=true;ld={e:0,a:0,l:0,h:0};render(1);try{await loadAll();listen();await autoPayroll()}catch(e){note='Database error: '+(e.message||e);COLS.forEach(n=>ld[KEY[n]]=1)}render(1)}
+async function doLogout(){me=null;authed=false;if(chan){try{sb.removeChannel(chan)}catch(e){}chan=null}try{await sb.auth.signOut()}catch(e){}rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{}};E=[];A=[];Lv=[];H=[];SAL=[];PAY=[];ld={e:0,a:0,l:0,h:0}}
 const pinCard=()=>'<div class="card"><h2>Change my PIN</h2><div class="row">'+fld('New PIN (min 4)','cp_p','password')+'<div><button data-a="changePin">Change</button></div></div><div class="err" id="cp_m"></div></div>';
 (async()=>{
   $('root').addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.disabled)act[b.dataset.a](b.dataset)});
@@ -64,8 +65,22 @@ NEW_ACTS = r""" async setup(){const n=$('sn').value.trim(),i=$('si').value.trim(
   if(!['employee','manager'].includes(r))return;
   if(mg===x.id){m.textContent='A person cannot report to themselves.';return}
   if(x.role==='manager'&&r==='employee'&&E.some(y=>y.managerId===x.id&&y.active!==false)){m.textContent='This manager still has people reporting to them. Change their reporting manager first.';return}
+  const S=readSal('es_');if(typeof S==='string'){m.textContent=S;return}
   m.textContent='Saving...';
-  try{await db.collection('employees').doc(x.id).update({name:n,dept:$('ee_d').value.trim(),branch:$('ee_b').value.trim(),joined:j,role:r,managerId:mg});editEmpId='';render(1)}catch(e){m.textContent=e.message}},
+  try{await db.collection('employees').doc(x.id).update({name:n,dept:$('ee_d').value.trim(),branch:$('ee_b').value.trim(),joined:j,role:r,managerId:mg});const ex=SAL.find(s=>s.empId===x.id);if(S)await db.collection('salary').doc(x.id).set(salDoc(x.id,S));else if(ex)await db.collection('salary').doc(x.id).delete();note=S?ctcNote(S).trim():'';editEmpId='';render(1)}catch(e){m.textContent=e.message}},
+ pm(d){payMonth=d.m;render(1)},
+ async genPay(d){const ym=d.m;if(me.role!=='admin'||!prevMonths(6).includes(ym))return;
+  const lwf=$('pr_lwf').checked,list=CE().filter(e=>(e.role==='employee'||e.role==='manager')&&e.active!==false&&SAL.some(s=>s.empId===e.id));
+  if(!list.length)return er('No employee has a salary structure yet. Add it from Employees, then Edit.');
+  if(PAY.some(p=>p.month===ym&&p.co===me.id)&&!confirm('Payroll for '+monthName(ym)+' already exists. Regenerate and overwrite it?'))return;
+  er('Generating...');let n=0;
+  try{for(const e of list){const r=payCalc(e,ym,lwf);if(r){await db.collection('payroll').doc(e.id+'_'+ym).set(r);n++}}}catch(e){return er('Could not save payroll: '+e.message)}
+  payMonth=ym;note='Payroll for '+monthName(ym)+' generated for '+n+' employees.';render(1)},
+ payCsv(d){const rs=PAY.filter(p=>p.month===d.m&&p.co===me.id).sort((a,b)=>String(a.empName).localeCompare(String(b.empName)));if(!rs.length)return er('No payroll for this month yet. Generate it first.');
+  const r=[['Employee ID','Name','Department','Branch','Month','Days in month','Paid days','Loss of pay days','Gross (full month)','Gross earned','PF employee','ESI employee','LWF','Total deductions','Net pay','PF employer','ESI employer','Monthly CTC']];
+  rs.forEach(p=>r.push([p.empId,p.empName,p.dept,p.branch,p.month,p.calDays,p.paidDays,p.lopDays,p.grossFull,p.gross,p.pfEmp,p.esiEmp,p.lwf,p.totalDed,p.net,p.pfEr,p.esiEr,p.ctcMonthly]));save('Payroll_'+d.m+'.csv',r)},
+ slip(d){const p=PAY.find(x=>x.id===d.i);if(!p)return;if(!(window.jspdf&&window.jspdf.jsPDF)){note='The PDF library could not load. Check your internet connection and refresh.';render(1);return}
+  try{slipPdf(p).save('Payslip_'+p.empId+'_'+p.month+'.pdf')}catch(e){note='Could not create the PDF: '+e.message;render(1)}},
 """
 
 NEW_CSS = r"""@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
@@ -121,6 +136,78 @@ a{color:var(--ac);font-weight:600}
 @media (prefers-reduced-motion:reduce){.card{animation:none}button{transition:none}}
 """
 
+PAY_JS = r"""const mny=n=>Number(n||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+const monthName=ym=>{const a=ym.split('-').map(Number);return new Date(a[0],a[1]-1,1).toLocaleString('en-IN',{month:'long',year:'numeric'})};
+const prevMonths=n=>{const o=[],d=new Date();d.setDate(1);for(let i=0;i<n;i++){d.setMonth(d.getMonth()-1);o.push(d.getFullYear()+'-'+pad(d.getMonth()+1))}return o};
+let payMonth='';
+const SALF=[['ctc','CTC (yearly)'],['ih','In-hand salary'],['pfe','PF - employee'],['pfr','PF - employer'],['esie','ESI - employee'],['esir','ESI - employer'],['lwf','LWF amount']];
+const salForm=(p,s)=>{const v={ctc:s&&s.ctc,ih:s&&s.inHand,pfe:s&&s.pfEmp,pfr:s&&s.pfEr,esie:s&&s.esiEmp,esir:s&&s.esiEr,lwf:s&&s.lwf};
+ return '<h3 style="margin:14px 0 6px;font-size:15px">Salary structure <span class="mut">(optional, amounts in Rs.; CTC is yearly, all others are monthly)</span></h3><div class="row">'+SALF.map(f=>fld(f[1],p+f[0],'number','min="0" step="any" value="'+(v[f[0]]==null?'':v[f[0]])+'"')).join('')+'</div>'};
+const readSal=p=>{const o={};let any=false;for(const f of SALF){const t=$(p+f[0]).value.trim();if(t!=='')any=true;o[f[0]]=t===''?0:parseFloat(t);if(isNaN(o[f[0]])||o[f[0]]<0)return 'Salary amounts must be numbers of 0 or more.'}
+ if(!any)return null;if(!(o.ctc>0)||!(o.ih>0))return 'To save a salary structure, enter at least the CTC and the in-hand salary.';return o};
+const salDoc=(id,o)=>({empId:id,co:me.id,ctc:o.ctc,inHand:o.ih,pfEmp:o.pfe,pfEr:o.pfr,esiEmp:o.esie,esiEr:o.esir,lwf:o.lwf,updated:new Date().toISOString()});
+const ctcNote=o=>{const tot=o.ih+o.pfe+o.esie+o.lwf+o.pfr+o.esir,mc=o.ctc/12;return Math.abs(mc-tot)>Math.max(50,mc*0.01)?' Note: CTC/12 is Rs. '+Math.round(mc)+' but the structure adds up to Rs. '+Math.round(tot)+'.':''};
+const inWords=n=>{n=Math.round(n);if(n<=0)return 'Zero';const a=['','One','Two','Three','Four','Five','Six','Seven','Eight','Nine','Ten','Eleven','Twelve','Thirteen','Fourteen','Fifteen','Sixteen','Seventeen','Eighteen','Nineteen'],b=['','','Twenty','Thirty','Forty','Fifty','Sixty','Seventy','Eighty','Ninety'];
+ const two=x=>x<20?a[x]:b[Math.floor(x/10)]+(x%10?' '+a[x%10]:''),three=x=>(x>=100?a[Math.floor(x/100)]+' Hundred'+(x%100?' ':''):'')+(x%100?two(x%100):'');
+ let s='';const cr=Math.floor(n/1e7);n%=1e7;const lk=Math.floor(n/1e5);n%=1e5;const th=Math.floor(n/1e3);n%=1e3;
+ if(cr)s+=three(cr)+' Crore ';if(lk)s+=two(lk)+' Lakh ';if(th)s+=two(th)+' Thousand ';if(n)s+=three(n);return s.trim()};
+function payCalc(e,ym,applyLwf){const S=SAL.find(x=>x.empId===e.id);if(!S)return null;
+ const y=+ym.slice(0,4),m=+ym.slice(5),D=new Date(y,m,0).getDate(),last=ym+'-'+pad(D),r=Math.round;
+ let paid=0,lop=0,pres=0,lv=0,wo=0,ho=0,ab=0,mp=0,wf=0,counted=0;
+ for(let i=1;i<=D;i++){const s=status(e,ym+'-'+pad(i),last);if(!s)continue;counted++;
+  if(s==='Weekly Off'){wo++;paid++}
+  else if(s.startsWith('Holiday')){ho++;paid++}
+  else if(s.startsWith('Present')){pres++;paid++}
+  else if(s==='On Leave - Leave Without Pay'){ab++;lop++}
+  else if(s==='On Leave - Half Day'){lv+=.5;paid+=.5;lop+=.5}
+  else if(s.startsWith('On Leave')){lv++;paid++}
+  else if(s.startsWith('Half Day (Short')){pres+=.5;paid+=.5;lop+=.5}
+  else if(s.startsWith('Missed')){mp++;paid++}
+  else if(s.startsWith('WFH')){wf++;paid++}
+  else{ab++;lop++}}
+ if(!counted)return null;
+ const f=paid/D,gf=S.inHand+S.pfEmp+S.esiEmp+S.lwf,gross=r(gf*f),pfEmp=r(S.pfEmp*f),esiEmp=r(S.esiEmp*f),lwf=applyLwf?r(S.lwf):0,pfEr=r(S.pfEr*f),esiEr=r(S.esiEr*f),totalDed=pfEmp+esiEmp+lwf;
+ return {empId:e.id,co:coOf(e),month:ym,empName:e.name,dept:e.dept||'',branch:e.branch||'',joined:e.joined||e.created||'',company:(adm(e)||{}).company||'',calDays:D,paidDays:paid,lopDays:lop,present:pres,leaveDays:lv,weeklyOffs:wo,holidays:ho,absent:ab,missedPunch:mp,wfhNoPunch:wf,ctcMonthly:r(S.ctc/12),grossFull:r(gf),gross:gross,pfEmp:pfEmp,esiEmp:esiEmp,lwf:lwf,totalDed:totalDed,net:gross-totalDed,pfEr:pfEr,esiEr:esiEr,lwfApplied:!!applyLwf,generated:new Date().toISOString()}}
+async function autoPayroll(){try{const x=emp(me.id);if(!x||x.role!=='admin')return;const ym=prevMonths(1)[0];
+ const list=E.filter(e=>(e.role==='employee'||e.role==='manager')&&coOf(e)===x.id&&e.active!==false&&SAL.some(s=>s.empId===e.id)&&!PAY.some(p=>p.id===e.id+'_'+ym));
+ if(!list.length)return;let n=0;for(const e of list){const r=payCalc(e,ym,true);if(r){await db.collection('payroll').doc(e.id+'_'+ym).set(r);n++}}
+ if(n){note='Payroll for '+monthName(ym)+' was prepared automatically for '+n+' employees.';payMonth=ym}}catch(e){note='Automatic payroll could not finish: '+(e.message||e)}}
+function slipPdf(p){const J=window.jspdf.jsPDF,d=new J({unit:'pt',format:'a4'}),W=595,M=40,R=W-M,H=W/2;
+ d.setFillColor(99,102,241);d.rect(0,0,W,90,'F');
+ try{d.addImage(LOGO_I,'PNG',M,20,50,50)}catch(e){}
+ d.setTextColor(255,255,255);d.setFont('helvetica','bold');d.setFontSize(16);d.text(String(p.company||'Company'),M+62,43);
+ d.setFont('helvetica','normal');d.setFontSize(11);d.text('Payslip for '+monthName(p.month),M+62,63);
+ let y=118;d.setFontSize(10);
+ [['Employee name',p.empName],['Employee ID',p.empId],['Department',p.dept||'-'],['Branch',p.branch||'-'],['Date of joining',fd(p.joined)||'-'],['Days in month',p.calDays],['Paid days',p.paidDays],['Loss of pay days',p.lopDays]].forEach((r,i)=>{const x=i%2?H+10:M,yy=y+Math.floor(i/2)*20;
+  d.setFont('helvetica','normal');d.setTextColor(110,110,140);d.text(r[0]+':',x,yy);d.setFont('helvetica','bold');d.setTextColor(30,30,50);d.text(String(r[1]),x+92,yy)});
+ y+=92;d.setFillColor(238,236,255);d.rect(M,y,H-M-6,22,'F');d.rect(H+6,y,R-H-6,22,'F');
+ d.setFont('helvetica','bold');d.setFontSize(10);d.setTextColor(60,50,160);
+ d.text('EARNINGS',M+8,y+15);d.text('AMOUNT (Rs.)',H-14,y+15,{align:'right'});d.text('DEDUCTIONS',H+14,y+15);d.text('AMOUNT (Rs.)',R-8,y+15,{align:'right'});
+ y+=22;
+ const lop=p.grossFull-p.gross,Lf=[['Gross salary (full month)',mny(p.grossFull),0],['Less: loss of pay',(lop?'-':'')+mny(lop),0],['Gross salary (earned)',mny(p.gross),1]],
+  Rt=[['PF - employee',mny(p.pfEmp),0],['ESI - employee',mny(p.esiEmp),0],['LWF',mny(p.lwf),0],['Total deductions',mny(p.totalDed),1]];
+ d.setDrawColor(215,215,235);
+ for(let i=0;i<4;i++){const ry=y+i*22+15;
+  if(Lf[i]){d.setFont('helvetica',Lf[i][2]?'bold':'normal');d.setTextColor(30,30,50);d.text(Lf[i][0],M+8,ry);d.text(Lf[i][1],H-14,ry,{align:'right'})}
+  if(Rt[i]){d.setFont('helvetica',Rt[i][2]?'bold':'normal');d.setTextColor(30,30,50);d.text(Rt[i][0],H+14,ry);d.text(Rt[i][1],R-8,ry,{align:'right'})}
+  d.line(M,y+(i+1)*22,H-6,y+(i+1)*22);d.line(H+6,y+(i+1)*22,R,y+(i+1)*22)}
+ y+=4*22+22;d.setFillColor(99,102,241);d.roundedRect(M,y,R-M,42,6,6,'F');d.setTextColor(255,255,255);d.setFont('helvetica','bold');d.setFontSize(12);d.text('NET PAY',M+14,y+26);d.setFontSize(15);d.text('Rs. '+mny(p.net),R-14,y+27,{align:'right'});
+ y+=62;d.setTextColor(60,60,90);d.setFont('helvetica','normal');d.setFontSize(10);d.text('In words: Rupees '+inWords(p.net)+' only',M,y);
+ y+=34;d.setFont('helvetica','bold');d.setTextColor(60,50,160);d.text('EMPLOYER CONTRIBUTIONS (not part of net pay)',M,y);
+ y+=18;d.setFont('helvetica','normal');d.setTextColor(30,30,50);
+ [['PF - employer',p.pfEr],['ESI - employer',p.esiEr],['Monthly CTC (as per salary structure)',p.ctcMonthly]].forEach(r=>{d.text(r[0],M+8,y);d.text('Rs. '+mny(r[1]),R-8,y,{align:'right'});y+=18});
+ d.setFontSize(8.5);d.setTextColor(130,130,150);d.text('This is a computer-generated payslip and does not require a signature.',H,810,{align:'center'});
+ return d}
+function vPay(){const ms=prevMonths(6),ym=ms.includes(payMonth)?payMonth:ms[0];
+ const emps=CE().filter(x=>(x.role==='employee'||x.role==='manager')&&x.active!==false),noSal=emps.filter(x=>!SAL.some(s=>s.empId===x.id));
+ const recs=PAY.filter(p=>p.month===ym&&p.co===me.id).sort((a,b)=>String(a.empName).localeCompare(String(b.empName))),T=k=>recs.reduce((s,p)=>s+(p[k]||0),0);
+ return '<div class="card"><h2>Payroll</h2><p class="mut">Payroll for the previous month is prepared automatically when you log in. Pay is prorated on calendar days. Paid days = present, approved paid leave, approved work from home, weekly offs and holidays. Loss of pay = absent, unpaid leave, low-hours days and half of a short-hours half day. Only the last 6 months of payroll and payslips are kept.</p><div class="tabs">'+ms.map(v=>'<button class="'+(v===ym?'':'s')+'" data-a="pm" data-m="'+v+'">'+monthName(v)+'</button>').join('')+'</div><div class="row" style="margin-top:12px"><div style="flex:0 0 auto;min-width:0">'+chk('Deduct LWF this month','pr_lwf',true)+'</div><div style="flex:0 0 auto;min-width:0"><button data-a="genPay" data-m="'+ym+'">Generate / regenerate '+monthName(ym)+'</button></div><div style="flex:0 0 auto;min-width:0"><button class="s" data-a="payCsv" data-m="'+ym+'">Download CSV</button></div></div><div class="err" id="er"></div>'
+  +(noSal.length?'<p class="mut">No salary structure yet, so not included: '+noSal.map(x=>esc(x.name)+' ('+esc(x.id)+')').join(', ')+'. Add it from Employees, then Edit.</p>':'')+'</div>'
+  +'<div class="card"><h2>'+monthName(ym)+' payroll ('+recs.length+')</h2>'+tbl(['Employee','Paid days','Loss of pay','Gross earned','PF (emp)','ESI (emp)','LWF','Net pay','PF (employer)','ESI (employer)','Payslip'],recs.map(p=>'<tr><td>'+esc(p.empName)+' ('+esc(p.empId)+')</td><td>'+p.paidDays+'</td><td>'+p.lopDays+'</td><td>'+mny(p.gross)+'</td><td>'+mny(p.pfEmp)+'</td><td>'+mny(p.esiEmp)+'</td><td>'+mny(p.lwf)+'</td><td><b>'+mny(p.net)+'</b></td><td>'+mny(p.pfEr)+'</td><td>'+mny(p.esiEr)+'</td><td><button class="s" data-a="slip" data-i="'+esc(p.id)+'">PDF</button></td></tr>').concat(recs.length?['<tr><td><b>Total</b></td><td></td><td></td><td><b>'+mny(T('gross'))+'</b></td><td><b>'+mny(T('pfEmp'))+'</b></td><td><b>'+mny(T('esiEmp'))+'</b></td><td><b>'+mny(T('lwf'))+'</b></td><td><b>'+mny(T('net'))+'</b></td><td><b>'+mny(T('pfEr'))+'</b></td><td><b>'+mny(T('esiEr'))+'</b></td><td></td></tr>']:[]))+'</div>'}
+function vSlip(){const mine=PAY.filter(p=>p.empId===me.id).sort((a,b)=>b.month.localeCompare(a.month));
+ return '<div class="card"><h2>My payslips</h2><p class="mut">Your payslips for the last 6 months are kept here. A payslip appears after your company prepares payroll for that month.</p>'+tbl(['Month','Paid days','Loss of pay','Gross earned','Deductions','Net pay',''],mine.map(p=>'<tr><td>'+esc(monthName(p.month))+'</td><td>'+p.paidDays+'</td><td>'+p.lopDays+'</td><td>'+mny(p.gross)+'</td><td>'+mny(p.totalDed)+'</td><td><b>'+mny(p.net)+'</b></td><td><button data-a="slip" data-i="'+esc(p.id)+'">Download PDF</button></td></tr>'))+'</div>'}
+"""
+
 def main():
     src, out = sys.argv[1], (sys.argv[2] if len(sys.argv) > 2 else 'index.html')
     s = open(src, encoding='utf-8').read().replace('\r\n', '\n')
@@ -137,7 +224,7 @@ def main():
         s = s[:i] + new + s[j:]
 
     rep('<script>\nconst LOGO=', CDN)
-    cut("(async()=>{\n  try{db=await claude.use('db')}", 'function render(f){', NEW_INIT)
+    cut("(async()=>{\n  try{db=await claude.use('db')}", 'function render(f){', NEW_INIT + PAY_JS)
     cut('  if(!(ld.e&&ld.a&&ld.l&&ld.h)){R.innerHTML=', '  const SA=me.role===', NEW_GATE)
     rep("hol:vHol}[tab])();", "hol:vHol}[tab])()+pinCard();")
     cut(' async setup(){', " tab(d){tab=d.t", NEW_ACTS)
@@ -148,7 +235,7 @@ def main():
         "<p><button data-a=\"login\">Log in</button> <button class=\"s\" data-a=\"showSetup\">First-time setup</button></p>")
     # server-side user management
     cut("  try{await db.collection('employees').doc(i).set({name:n,co:me.id,", " async resetPin(){",
-        "  const L=limitOf();if(L!=null&&activeCount()>=L)return er(limitMsg(L));\n  const m=await fn({action:'createEmployee',id:i,name:n,pin:p,role:$('nr').value,managerId:$('nm').value,dept:$('nd').value.trim(),branch:$('nb').value.trim(),joined:$('nj').value||ymd(new Date())});if(m)return er(m);await loadAll();['ni','nn','nd','nb','np'].forEach(k=>$(k).value='');er('Created '+i+'. Share the ID and PIN with the employee.')},\n")
+        "  const S=readSal('ns_');if(typeof S==='string')return er(S);\n  const L=limitOf();if(L!=null&&activeCount()>=L)return er(limitMsg(L));\n  const m=await fn({action:'createEmployee',id:i,name:n,pin:p,role:$('nr').value,managerId:$('nm').value,dept:$('nd').value.trim(),branch:$('nb').value.trim(),joined:$('nj').value||ymd(new Date())});if(m)return er(m);if(S){try{await db.collection('salary').doc(i).set(salDoc(i,S))}catch(e){await loadAll();return er('Employee created, but the salary structure was not saved: '+e.message+' Open Edit to add it.')}}await loadAll();['ni','nn','nd','nb','np'].concat(SALF.map(f=>'ns_'+f[0])).forEach(k=>$(k).value='');er('Created '+i+'. Share the ID and PIN with the employee.'+(S?ctcNote(S):''))},\n")
     cut("  try{await db.collection('employees').doc(i).update({pin:await hash(i,p)});pinMsg=", " async tog(d){",
         "  const m=await fn({action:'resetPin',id:i,pin:p});pinMsg=m?'Could not reset: '+m:'PIN reset for '+t.name+' ('+i+').';render(1)},\n")
     cut("  try{await db.collection('employees').doc(i).set({name:n,company:c,", " editRules(d){",
@@ -170,6 +257,12 @@ def main():
         "if(x.active===false){const L=limitOf();if(L!=null&&activeCount()>=L){note=limitMsg(L);render(1);return}}try{await db.collection('employees').doc(d.i).update({active:x.active===false})}catch(e){note=e.message;render(1)}},")
     rep("try{await db.collection('employees').doc(editCo).update({rules:R,company:c});editCo='';render(1)}catch(e){m.textContent=e.message}},",
         "const mv=$('ec_m').value.trim(),mx=mv===''?null:parseInt(mv,10);if(mx!==null&&(isNaN(mx)||mx<0)){m.textContent='Employee limit must be 0 or more, or blank for no limit.';return}\n  try{await db.collection('employees').doc(editCo).update({rules:R,company:c,maxEmployees:mx});editCo='';render(1)}catch(e){m.textContent=e.message}},")
+    # ---- payroll, salary structure and payslips ----
+    rep("if(me.role==='admin')T.push(['emps','Employees'],['rep','Reports']);",
+        "if(me.role==='admin')T.push(['emps','Employees'],['pay','Payroll'],['rep','Reports']);\n  if(!SA&&me.role!=='admin')T.push(['slip','Payslips']);")
+    rep("sa:vSA,hol:vHol}", "sa:vSA,hol:vHol,pay:vPay,slip:vSlip}")
+    rep("</select></div></div><p><button data-a=\"addEmp\">Create</button></p>",
+        "</select></div></div>'+salForm('ns_',null)+'<p><button data-a=\"addEmp\">Create</button></p>")
     # ---- admin can edit employee details ----
     rep("""<button class="s" data-a="tog" data-i="'+esc(x.id)+'">""",
         """<button class="s" data-a="editEmp" data-i="'+esc(x.id)+'">Edit</button> <button class="s" data-a="tog" data-i="'+esc(x.id)+'">""")
