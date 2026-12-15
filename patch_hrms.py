@@ -9,10 +9,10 @@ CDN = '<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/di
 NEW_INIT = r"""const SB_URL='https://yqxoqyexjgfesttjqjbo.supabase.co',SB_KEY='sb_publishable_Wi8UMz2YMBszf2CxYizRBQ_E9S5jugY';
 const sb=supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true}});
 const emailOf=i=>i.toLowerCase()+'@opssaathi.example.com',PW=p=>'ops-'+p;
-const COLS=['employees','attendance','leaves','holidays','salary','payroll'],KEY={employees:'e',attendance:'a',leaves:'l',holidays:'h',salary:'s',payroll:'p'};
-let SAL=[],PAY=[];
-const SET={employees:x=>E=x,attendance:x=>A=x,leaves:x=>Lv=x,holidays:x=>H=x,salary:x=>SAL=x,payroll:x=>PAY=x};
-let rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{}},authed=false,authReady=false,showSetup=false,chan=null;
+const COLS=['employees','attendance','leaves','holidays','salary','payroll','profile'],KEY={employees:'e',attendance:'a',leaves:'l',holidays:'h',salary:'s',payroll:'p',profile:'f'};
+let SAL=[],PAY=[],PROF=[];
+const SET={employees:x=>E=x,attendance:x=>A=x,leaves:x=>Lv=x,holidays:x=>H=x,salary:x=>SAL=x,payroll:x=>PAY=x,profile:x=>PROF=x};
+let rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{},profile:{}},authed=false,authReady=false,showSetup=false,chan=null;
 const push=n=>{SET[n](Object.keys(rows[n]).map(id=>Object.assign({id},rows[n][id])));ld[KEY[n]]=1};
 async function loadAll(){for(const n of COLS){let from=0;const o={};for(;;){const r=await sb.from('hrms_docs').select('id,data').eq('coll',n).range(from,from+999);if(r.error)throw new Error(r.error.message);r.data.forEach(x=>o[x.id]=x.data);if(r.data.length<1000)break;from+=1000}rows[n]=o;push(n)}}
 function listen(){if(chan)return;chan=sb.channel('hrms').on('postgres_changes',{event:'*',schema:'public',table:'hrms_docs'},p=>{const r=p.eventType==='DELETE'?p.old:p.new;if(!r||!rows[r.coll])return;if(p.eventType==='DELETE')delete rows[r.coll][r.id];else rows[r.coll][r.id]=r.data;push(r.coll);render()}).subscribe()}
@@ -31,11 +31,11 @@ const editEmpCard=()=>{const x=editEmpId&&emp(editEmpId);if(!x||x.role==='admin'
  return '<div class="card"><h2>Edit employee: '+esc(x.name)+' ('+esc(x.id)+')</h2><div class="row">'+fld('Name','ee_n','text','value="'+esc(x.name)+'"')+fld('Department','ee_d','text','value="'+esc(x.dept||'')+'"')+fld('Branch Name','ee_b','text','list="brl" value="'+esc(x.branch||'')+'"')+fld('Joining date','ee_j','date','value="'+esc(x.joined||x.created||'')+'"')+'<div><label for="ee_r">Role</label><select id="ee_r"><option value="employee"'+(x.role==='employee'?' selected':'')+'>Employee</option><option value="manager"'+(x.role==='manager'?' selected':'')+'>Manager</option></select></div><div><label for="ee_m">Reporting manager</label><select id="ee_m"><option value="">- None (Admin approves) -</option>'+mg.map(y=>'<option value="'+esc(y.id)+'"'+(x.managerId===y.id?' selected':'')+'>'+esc(y.name)+' ('+esc(y.id)+')</option>').join('')+'</select></div></div>'+salForm('es_',SAL.find(s=>s.empId===x.id))+'<p class="mut">Changing the joining date changes the leave balance calculation. The employee ID cannot be changed. Use Reset PIN to change a PIN.</p><p class="row"><button data-a="saveEmp">Save changes</button><button class="s" data-a="closeEmp">Cancel</button></p><div class="err" id="er5"></div></div>'};
 async function fn(body){const r=await sb.functions.invoke('hrms-admin',{body});if(r.error){let m=r.error.message;try{const j=await r.error.context.json();if(j&&j.error)m=j.error}catch(e){}return m}return r.data&&r.data.error?r.data.error:''}
 async function start(id){me={id};authed=true;ld={e:0,a:0,l:0,h:0};render(1);try{await loadAll();listen();await autoPayroll()}catch(e){note='Database error: '+(e.message||e);COLS.forEach(n=>ld[KEY[n]]=1)}render(1)}
-async function doLogout(){me=null;authed=false;if(chan){try{sb.removeChannel(chan)}catch(e){}chan=null}try{await sb.auth.signOut()}catch(e){}rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{}};E=[];A=[];Lv=[];H=[];SAL=[];PAY=[];ld={e:0,a:0,l:0,h:0}}
+async function doLogout(){me=null;authed=false;if(chan){try{sb.removeChannel(chan)}catch(e){}chan=null}try{await sb.auth.signOut()}catch(e){}rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{},profile:{}};E=[];A=[];Lv=[];H=[];SAL=[];PAY=[];PROF=[];ld={e:0,a:0,l:0,h:0}}
 const pinCard=()=>'<div class="card"><h2>Change my PIN</h2><div class="row">'+fld('New PIN (min 4)','cp_p','password')+'<div><button data-a="changePin">Change</button></div></div><div class="err" id="cp_m"></div></div>';
 (async()=>{
   $('root').addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.disabled)act[b.dataset.a](b.dataset)});
-  $('root').addEventListener('focusout',()=>setTimeout(()=>{if(dirty&&!/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))render(1)},50));
+  $('root').addEventListener('focusout',()=>setTimeout(()=>{if(dirty&&!formBusy()&&!/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))render(1)},50));
   sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'&&authed)setTimeout(()=>doLogout().then(()=>render(1)),0)});
   try{const s=(await sb.auth.getSession()).data.session;if(s&&s.user&&s.user.email){authReady=true;await start(s.user.email.split('@')[0].toUpperCase());return}}catch(e){}
   authReady=true;render(1)
@@ -81,6 +81,15 @@ NEW_ACTS = r""" async setup(){const n=$('sn').value.trim(),i=$('si').value.trim(
   rs.forEach(p=>r.push([p.empId,p.empName,p.dept,p.branch,p.month,p.calDays,p.paidDays,p.lopDays,p.grossFull,p.gross,p.pfEmp,p.esiEmp,p.lwf,p.totalDed,p.net,p.pfEr,p.esiEr,p.ctcMonthly]));save('Payroll_'+d.m+'.csv',r)},
  slip(d){const p=PAY.find(x=>x.id===d.i);if(!p)return;if(!(window.jspdf&&window.jspdf.jsPDF)){note='The PDF library could not load. Check your internet connection and refresh.';render(1);return}
   try{slipPdf(p).save('Payslip_'+p.empId+'_'+p.month+'.pdf')}catch(e){note='Could not create the PDF: '+e.message;render(1)}},
+ editProf(d){editProfId=d.i;render(1)},
+ closeProf(){editProfId='';render(1)},
+ async saveProf(){const x=emp(editProfId),m=$('er6');if(me.role!=='admin'||!x||x.role==='admin'||x.role==='superadmin'||coOf(x)!==me.id)return;
+  const P=readProf('epf_');if(typeof P==='string'){m.textContent=P;return}if(!P){m.textContent='Nothing to save yet.';return}
+  m.textContent='Saving and uploading...';
+  try{await storeProf(x.id,P);editProfId='';note='Profile saved for '+x.name+'.';render(1)}catch(e){m.textContent=e.message}},
+ async viewDoc(d){const w=window.open('','_blank'),r=await sb.storage.from('hrms-docs').createSignedUrl(d.i,120);
+  if(r.error||!r.data){if(w)w.close();note='Could not open the document: '+(r.error?r.error.message:'not found');render(1);return}
+  if(w)w.location.href=r.data.signedUrl;else window.location.href=r.data.signedUrl},
 """
 
 NEW_CSS = r"""@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
@@ -131,6 +140,8 @@ tr:hover td{background:var(--hov)}
 .p{color:var(--wn)}.ap{color:var(--ok)}.rj{color:var(--er)}
 .err{color:var(--er);font-size:13px;font-weight:600;margin-top:8px}
 a{color:var(--ac);font-weight:600}
+details{margin-top:12px;border:1px dashed var(--bd);border-radius:14px;padding:2px 14px 14px}
+summary{cursor:pointer;font-weight:700;color:var(--ac);padding:10px 0}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}.row>div{flex:1;min-width:140px}
 @media (max-width:560px){main{padding:12px 10px 48px}.card{padding:14px;border-radius:16px}h1{font-size:19px}}
 @media (prefers-reduced-motion:reduce){.card{animation:none}button{transition:none}}
@@ -208,6 +219,57 @@ function vSlip(){const mine=PAY.filter(p=>p.empId===me.id).sort((a,b)=>b.month.l
  return '<div class="card"><h2>My payslips</h2><p class="mut">Your payslips for the last 6 months are kept here. A payslip appears after your company prepares payroll for that month.</p>'+tbl(['Month','Paid days','Loss of pay','Gross earned','Deductions','Net pay',''],mine.map(p=>'<tr><td>'+esc(monthName(p.month))+'</td><td>'+p.paidDays+'</td><td>'+p.lopDays+'</td><td>'+mny(p.gross)+'</td><td>'+mny(p.totalDed)+'</td><td><b>'+mny(p.net)+'</b></td><td><button data-a="slip" data-i="'+esc(p.id)+'">Download PDF</button></td></tr>'))+'</div>'}
 """
 
+PROF_JS = r"""const BLOOD=['A+','A-','B+','B-','AB+','AB-','O+','O-'],REFT=['Neighbour','Relative','Friend'],DOCS=[['pan','PAN card (front)'],['aaf','Aadhaar card (front)'],['aab','Aadhaar card (back)'],['photo','Passport size photo']];
+const VD=[[0,1,2,3,4,5,6,7,8,9],[1,2,3,4,0,6,7,8,9,5],[2,3,4,0,1,7,8,9,5,6],[3,4,0,1,2,8,9,5,6,7],[4,0,1,2,3,9,5,6,7,8],[5,9,8,7,6,0,4,3,2,1],[6,5,9,8,7,1,0,4,3,2],[7,6,5,9,8,2,1,0,4,3],[8,7,6,5,9,3,2,1,0,4],[9,8,7,6,5,4,3,2,1,0]],VP=[[0,1,2,3,4,5,6,7,8,9],[1,5,7,6,2,8,3,0,9,4],[5,8,0,3,7,9,6,1,4,2],[8,9,1,6,0,4,3,5,2,7],[9,4,5,3,1,2,6,8,7,0],[4,2,8,6,5,7,3,9,0,1],[2,7,9,3,8,0,6,4,1,5],[7,0,4,6,9,1,3,2,5,8]];
+const verhoeff=s=>{let c=0;const a=s.split('').reverse().map(Number);for(let i=0;i<a.length;i++)c=VD[c][VP[i%8][a[i]]];return c===0};
+const formBusy=()=>[].some.call(document.querySelectorAll('#root input,#root textarea,#root select'),el=>el.type==='file'?!!(el.files&&el.files.length):el.type==='checkbox'?el.checked!==el.defaultChecked:el.tagName==='SELECT'?el.selectedIndex!==Math.max(0,[].findIndex.call(el.options,o=>o.defaultSelected)):el.value!==el.defaultValue);
+const optsOf=(arr,cur,blank)=>(blank?'<option value="">'+blank+'</option>':'')+arr.map(v=>'<option'+(cur===v?' selected':'')+'>'+v+'</option>').join('');
+const selF=(l,id,h)=>'<div><label for="'+id+'">'+l+'</label><select id="'+id+'">'+h+'</select></div>';
+const pv=(o,k)=>esc(o&&o[k]!=null?o[k]:'');
+const docRow=(p,d,f)=>{const u=f&&f.docs&&f.docs[d[0]];return '<div><label for="'+p+'f_'+d[0]+'">'+d[1]+'</label>'+(u?'<div class="mut" style="margin-bottom:4px">Uploaded: '+esc(u.name||'file')+' <button type="button" class="s" data-a="viewDoc" data-i="'+esc(u.path)+'">View</button></div>':'')+'<input id="'+p+'f_'+d[0]+'" type="file" accept="'+(d[0]==='photo'?'image/*':'image/*,application/pdf')+'"></div>'};
+const profForm=(p,f,open)=>{const r=(f&&f.refs)||[],e=(f&&f.emerg)||[],b=(f&&f.bank)||{},H=t=>'<h3 style="margin:14px 0 6px;font-size:15px">'+t+'</h3>';
+ return '<details'+(open?' open':'')+'><summary>Personal details, bank details and documents (optional)</summary><p class="mut">Visible only to the company Admin. Photos are reduced in size automatically; PDF files must be under 2 MB.</p>'
+ +H('Personal details')+'<div class="row">'+fld('Contact number',p+'phone','tel','value="'+pv(f,'phone')+'"')+fld('Date of birth',p+'dob','date','value="'+pv(f,'dob')+'"')+fld('Aadhaar number',p+'aadhaar','text','inputmode="numeric" maxlength="14" value="'+pv(f,'aadhaar')+'"')+fld('PAN number',p+'pan','text','maxlength="10" value="'+pv(f,'pan')+'"')+selF('Blood group',p+'blood',optsOf(BLOOD,f&&f.blood,'- Select -'))+'</div>'
+ +H('References (2): neighbour, relative or friend')+'<div class="row">'+[0,1].map(i=>selF('Reference '+(i+1)+' type',p+'r'+(i+1)+'t',optsOf(REFT,r[i]&&r[i].type,'- Select -'))+fld('Reference '+(i+1)+' name',p+'r'+(i+1)+'n','text','value="'+pv(r[i],'name')+'"')+fld('Reference '+(i+1)+' contact no',p+'r'+(i+1)+'p','tel','value="'+pv(r[i],'phone')+'"')).join('')+'</div>'
+ +H('Emergency contacts (2)')+'<div class="row">'+[0,1].map(i=>fld('Emergency '+(i+1)+' name',p+'e'+(i+1)+'n','text','value="'+pv(e[i],'name')+'"')+fld('Emergency '+(i+1)+' relation',p+'e'+(i+1)+'r','text','value="'+pv(e[i],'relation')+'"')+fld('Emergency '+(i+1)+' number',p+'e'+(i+1)+'p','tel','value="'+pv(e[i],'phone')+'"')).join('')+'</div>'
+ +H('Bank and statutory details')+'<div class="row">'+fld('Bank name',p+'bn','text','value="'+pv(b,'name')+'"')+fld('Account number',p+'ba','text','inputmode="numeric" value="'+pv(b,'acc')+'"')+fld('IFSC code',p+'bi','text','maxlength="11" value="'+pv(b,'ifsc')+'"')+fld('Branch name',p+'bb','text','value="'+pv(b,'branch')+'"')+fld('PF number (if applicable)',p+'pf','text','value="'+pv(f,'pfNo')+'"')+fld('ESIC number (if applicable)',p+'esi','text','value="'+pv(f,'esicNo')+'"')+'</div>'
+ +H('Documents')+'<div class="row">'+DOCS.map(d=>docRow(p,d,f)).join('')+'</div></details>'};
+function readProf(p){const g=k=>{const el=$(p+k);return el?String(el.value||'').trim():''},ph=s=>s.replace(/[\s-]/g,'').replace(/^(\+91|91|0)(?=\d{10}$)/,''),ok10=s=>/^[6-9]\d{9}$/.test(s);
+ const f={phone:ph(g('phone')),dob:g('dob'),aadhaar:g('aadhaar').replace(/\s/g,''),pan:g('pan').toUpperCase().replace(/\s/g,''),blood:g('blood'),
+  refs:[1,2].map(i=>({type:g('r'+i+'t'),name:g('r'+i+'n'),phone:ph(g('r'+i+'p'))})),emerg:[1,2].map(i=>({name:g('e'+i+'n'),relation:g('e'+i+'r'),phone:ph(g('e'+i+'p'))})),
+  bank:{name:g('bn'),acc:g('ba').replace(/\s/g,''),ifsc:g('bi').toUpperCase().replace(/\s/g,''),branch:g('bb')},pfNo:g('pf'),esicNo:g('esi')};
+ const files={};DOCS.forEach(d=>{const el=$(p+'f_'+d[0]);if(el&&el.files&&el.files[0])files[d[0]]=el.files[0]});
+ const flat=[f.phone,f.dob,f.aadhaar,f.pan,f.blood,f.pfNo,f.esicNo,f.bank.name,f.bank.acc,f.bank.ifsc,f.bank.branch];f.refs.forEach(x=>flat.push(x.type,x.name,x.phone));f.emerg.forEach(x=>flat.push(x.name,x.relation,x.phone));
+ if(!flat.some(v=>v!=='')&&!Object.keys(files).length)return null;
+ if(f.phone&&!ok10(f.phone))return 'Contact number must be a 10-digit mobile number.';
+ if(f.dob){const t=new Date(f.dob+'T00:00:00');if(isNaN(t)||t>new Date()||t.getFullYear()<1940)return 'Enter a valid date of birth.'}
+ if(f.aadhaar&&!(/^[2-9]\d{11}$/.test(f.aadhaar)&&verhoeff(f.aadhaar)))return 'Aadhaar number is not valid. It must be 12 digits; please check for a typing mistake.';
+ if(f.pan&&!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(f.pan))return 'PAN number must look like ABCDE1234F.';
+ for(let i=0;i<2;i++){const x=f.refs[i];if((x.type||x.name||x.phone)&&!(x.type&&x.name&&ok10(x.phone)))return 'Reference '+(i+1)+': choose the type, enter the name and a valid 10-digit contact number.'}
+ for(let i=0;i<2;i++){const x=f.emerg[i];if((x.name||x.relation||x.phone)&&!(x.name&&x.relation&&ok10(x.phone)))return 'Emergency contact '+(i+1)+': enter the name, relation and a valid 10-digit number.'}
+ const b=f.bank;if((b.name||b.acc||b.ifsc||b.branch)&&!(b.name&&/^\d{9,18}$/.test(b.acc)&&/^[A-Z]{4}0[A-Z0-9]{6}$/.test(b.ifsc)&&b.branch))return 'Bank details: enter the bank name, a 9 to 18 digit account number, a valid IFSC code (like SBIN0001234) and the branch name.';
+ if(f.pfNo&&!/^[A-Za-z0-9\/ -]{5,30}$/.test(f.pfNo))return 'PF number looks incorrect.';
+ if(f.esicNo&&!/^(\d{10}|\d{17})$/.test(f.esicNo))return 'ESIC number must be 10 or 17 digits.';
+ return {f:f,files:files}}
+async function prepFile(file,kind){
+ if(!/^image\//.test(file.type)){if(file.type!=='application/pdf')throw new Error('Only photos or PDF files are allowed.');if(file.size>2*1024*1024)throw new Error('The PDF is larger than 2 MB. Please use a smaller file or a photo.');return {blob:file,ext:'pdf',type:'application/pdf'}}
+ let bmp;try{bmp=await createImageBitmap(file)}catch(e){throw new Error('Could not read this image. Please use a JPG or PNG photo.')}
+ const mx=kind==='photo'?800:1600,sc=Math.min(1,mx/Math.max(bmp.width,bmp.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(bmp.width*sc));c.height=Math.max(1,Math.round(bmp.height*sc));
+ const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(bmp,0,0,c.width,c.height);
+ const tb=q=>new Promise(r=>c.toBlob(r,'image/jpeg',q));let q=.82,b=await tb(q);while(b&&b.size>1.5*1024*1024&&q>.4){q-=.12;b=await tb(q)}
+ if(!b)throw new Error('Could not process this image.');return {blob:b,ext:'jpg',type:'image/jpeg'}}
+async function storeProf(id,P){const old=PROF.find(x=>x.empId===id),docs=Object.assign({},old&&old.docs||{});
+ for(const k of Object.keys(P.files)){const file=P.files[k],q=await prepFile(file,k),path=me.id+'/'+id+'/'+k+'.'+q.ext;
+  const u=await sb.storage.from('hrms-docs').upload(path,q.blob,{upsert:true,contentType:q.type});if(u.error)throw new Error('Upload failed ('+k+'): '+u.error.message);
+  const o=docs[k];if(o&&o.path&&o.path!==path){try{await sb.storage.from('hrms-docs').remove([o.path])}catch(e){}}
+  docs[k]={path:path,name:file.name,size:q.blob.size,at:new Date().toISOString()}}
+ await db.collection('profile').doc(id).set(Object.assign({},P.f,{empId:id,co:me.id,docs:docs,updated:new Date().toISOString()}))}
+let editProfId='';
+const profCard=()=>{const x=editProfId&&emp(editProfId);if(!x||x.role==='admin'||x.role==='superadmin'||coOf(x)!==coOf(me))return '';
+ return '<div class="card"><h2>Profile and documents: '+esc(x.name)+' ('+esc(x.id)+')</h2>'+profForm('epf_',PROF.find(y=>y.empId===x.id),true)+'<p class="row" style="margin-top:12px"><button data-a="saveProf">Save profile</button><button class="s" data-a="closeProf">Cancel</button></p><div class="err" id="er6"></div></div>'};
+const PROFIDS=p=>['phone','dob','aadhaar','pan','blood','r1t','r1n','r1p','r2t','r2n','r2p','e1n','e1r','e1p','e2n','e2r','e2p','bn','ba','bi','bb','pf','esi'].concat(DOCS.map(d=>'f_'+d[0])).map(k=>p+k);
+"""
+
 def main():
     src, out = sys.argv[1], (sys.argv[2] if len(sys.argv) > 2 else 'index.html')
     s = open(src, encoding='utf-8').read().replace('\r\n', '\n')
@@ -224,7 +286,7 @@ def main():
         s = s[:i] + new + s[j:]
 
     rep('<script>\nconst LOGO=', CDN)
-    cut("(async()=>{\n  try{db=await claude.use('db')}", 'function render(f){', NEW_INIT + PAY_JS)
+    cut("(async()=>{\n  try{db=await claude.use('db')}", 'function render(f){', NEW_INIT + PAY_JS + PROF_JS)
     cut('  if(!(ld.e&&ld.a&&ld.l&&ld.h)){R.innerHTML=', '  const SA=me.role===', NEW_GATE)
     rep("hol:vHol}[tab])();", "hol:vHol}[tab])()+pinCard();")
     cut(' async setup(){', " tab(d){tab=d.t", NEW_ACTS)
@@ -235,7 +297,7 @@ def main():
         "<p><button data-a=\"login\">Log in</button> <button class=\"s\" data-a=\"showSetup\">First-time setup</button></p>")
     # server-side user management
     cut("  try{await db.collection('employees').doc(i).set({name:n,co:me.id,", " async resetPin(){",
-        "  const S=readSal('ns_');if(typeof S==='string')return er(S);\n  const L=limitOf();if(L!=null&&activeCount()>=L)return er(limitMsg(L));\n  const m=await fn({action:'createEmployee',id:i,name:n,pin:p,role:$('nr').value,managerId:$('nm').value,dept:$('nd').value.trim(),branch:$('nb').value.trim(),joined:$('nj').value||ymd(new Date())});if(m)return er(m);if(S){try{await db.collection('salary').doc(i).set(salDoc(i,S))}catch(e){await loadAll();return er('Employee created, but the salary structure was not saved: '+e.message+' Open Edit to add it.')}}await loadAll();['ni','nn','nd','nb','np'].concat(SALF.map(f=>'ns_'+f[0])).forEach(k=>$(k).value='');er('Created '+i+'. Share the ID and PIN with the employee.'+(S?ctcNote(S):''))},\n")
+        "  const S=readSal('ns_');if(typeof S==='string')return er(S);\n  const P=readProf('npf_');if(typeof P==='string')return er(P);\n  const L=limitOf();if(L!=null&&activeCount()>=L)return er(limitMsg(L));\n  const m=await fn({action:'createEmployee',id:i,name:n,pin:p,role:$('nr').value,managerId:$('nm').value,dept:$('nd').value.trim(),branch:$('nb').value.trim(),joined:$('nj').value||ymd(new Date())});if(m)return er(m);if(S){try{await db.collection('salary').doc(i).set(salDoc(i,S))}catch(e){await loadAll();return er('Employee created, but the salary structure was not saved: '+e.message+' Open Edit to add it.')}}if(P){er('Employee created. Saving profile and documents...');try{await storeProf(i,P)}catch(e){await loadAll();return er('Employee created, but the profile or documents were not fully saved: '+e.message+' Open Profile to try again.')}}await loadAll();['ni','nn','nd','nb','np'].concat(SALF.map(f=>'ns_'+f[0]),PROFIDS('npf_')).forEach(k=>{const el=$(k);if(el)el.value=''});er('Created '+i+'. Share the ID and PIN with the employee.'+(S?ctcNote(S):''))},\n")
     cut("  try{await db.collection('employees').doc(i).update({pin:await hash(i,p)});pinMsg=", " async tog(d){",
         "  const m=await fn({action:'resetPin',id:i,pin:p});pinMsg=m?'Could not reset: '+m:'PIN reset for '+t.name+' ('+i+').';render(1)},\n")
     cut("  try{await db.collection('employees').doc(i).set({name:n,company:c,", " editRules(d){",
@@ -257,17 +319,20 @@ def main():
         "if(x.active===false){const L=limitOf();if(L!=null&&activeCount()>=L){note=limitMsg(L);render(1);return}}try{await db.collection('employees').doc(d.i).update({active:x.active===false})}catch(e){note=e.message;render(1)}},")
     rep("try{await db.collection('employees').doc(editCo).update({rules:R,company:c});editCo='';render(1)}catch(e){m.textContent=e.message}},",
         "const mv=$('ec_m').value.trim(),mx=mv===''?null:parseInt(mv,10);if(mx!==null&&(isNaN(mx)||mx<0)){m.textContent='Employee limit must be 0 or more, or blank for no limit.';return}\n  try{await db.collection('employees').doc(editCo).update({rules:R,company:c,maxEmployees:mx});editCo='';render(1)}catch(e){m.textContent=e.message}},")
+    # ---- profile / documents: do not wipe a half-filled form ----
+    rep("if(!f&&/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)){dirty=1;return}",
+        "if(!f&&(/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)||formBusy())){dirty=1;return}")
     # ---- payroll, salary structure and payslips ----
     rep("if(me.role==='admin')T.push(['emps','Employees'],['rep','Reports']);",
         "if(me.role==='admin')T.push(['emps','Employees'],['pay','Payroll'],['rep','Reports']);\n  if(!SA&&me.role!=='admin')T.push(['slip','Payslips']);")
     rep("sa:vSA,hol:vHol}", "sa:vSA,hol:vHol,pay:vPay,slip:vSlip}")
     rep("</select></div></div><p><button data-a=\"addEmp\">Create</button></p>",
-        "</select></div></div>'+salForm('ns_',null)+'<p><button data-a=\"addEmp\">Create</button></p>")
+        "</select></div></div>'+salForm('ns_',null)+profForm('npf_',null)+'<p><button data-a=\"addEmp\">Create</button></p>")
     # ---- admin can edit employee details ----
     rep("""<button class="s" data-a="tog" data-i="'+esc(x.id)+'">""",
-        """<button class="s" data-a="editEmp" data-i="'+esc(x.id)+'">Edit</button> <button class="s" data-a="tog" data-i="'+esc(x.id)+'">""")
+        """<button class="s" data-a="editEmp" data-i="'+esc(x.id)+'">Edit</button> <button class="s" data-a="editProf" data-i="'+esc(x.id)+'">Profile</button> <button class="s" data-a="tog" data-i="'+esc(x.id)+'">""")
     rep("""<div class="card"><h2>Create employee ID</h2>""",
-        """'+editEmpCard()+'<div class="card"><h2>Create employee ID</h2>""")
+        """'+editEmpCard()+profCard()+'<div class="card"><h2>Create employee ID</h2>""")
     open(out, 'w', encoding='utf-8').write(s)
     print('OK -> ' + out)
 
