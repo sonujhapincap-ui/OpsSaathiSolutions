@@ -90,6 +90,10 @@ NEW_ACTS = r""" async setup(){const n=$('sn').value.trim(),i=$('si').value.trim(
  async viewDoc(d){const w=window.open('','_blank'),r=await sb.storage.from('hrms-docs').createSignedUrl(d.i,120);
   if(r.error||!r.data){if(w)w.close();note='Could not open the document: '+(r.error?r.error.message:'not found');render(1);return}
   if(w)w.location.href=r.data.signedUrl;else window.location.href=r.data.signedUrl},
+ async saveMyProf(){if(me.role==='admin'||me.role==='superadmin')return;const m=$('er7');
+  const P=readProf('mpf_');if(typeof P==='string'){m.textContent=P;return}if(!P){m.textContent='Nothing to save yet.';return}
+  m.textContent='Saving and uploading...';
+  try{await storeProf(me.id,P);note='Your profile was saved.';render(1)}catch(e){m.textContent=e.message}},
 """
 
 NEW_CSS = r"""@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
@@ -228,7 +232,7 @@ const selF=(l,id,h)=>'<div><label for="'+id+'">'+l+'</label><select id="'+id+'">
 const pv=(o,k)=>esc(o&&o[k]!=null?o[k]:'');
 const docRow=(p,d,f)=>{const u=f&&f.docs&&f.docs[d[0]];return '<div><label for="'+p+'f_'+d[0]+'">'+d[1]+'</label>'+(u?'<div class="mut" style="margin-bottom:4px">Uploaded: '+esc(u.name||'file')+' <button type="button" class="s" data-a="viewDoc" data-i="'+esc(u.path)+'">View</button></div>':'')+'<input id="'+p+'f_'+d[0]+'" type="file" accept="'+(d[0]==='photo'?'image/*':'image/*,application/pdf')+'"></div>'};
 const profForm=(p,f,open)=>{const r=(f&&f.refs)||[],e=(f&&f.emerg)||[],b=(f&&f.bank)||{},H=t=>'<h3 style="margin:14px 0 6px;font-size:15px">'+t+'</h3>';
- return '<details'+(open?' open':'')+'><summary>Personal details, bank details and documents (optional)</summary><p class="mut">Visible only to the company Admin. Photos are reduced in size automatically; PDF files must be under 2 MB.</p>'
+ return '<details'+(open?' open':'')+'><summary>Personal details, bank details and documents (optional)</summary><p class="mut">Visible only to this employee and the company Admin. Photos are reduced in size automatically; PDF files must be under 2 MB.</p>'
  +H('Personal details')+'<div class="row">'+fld('Contact number',p+'phone','tel','value="'+pv(f,'phone')+'"')+fld('Date of birth',p+'dob','date','value="'+pv(f,'dob')+'"')+fld('Aadhaar number',p+'aadhaar','text','inputmode="numeric" maxlength="14" value="'+pv(f,'aadhaar')+'"')+fld('PAN number',p+'pan','text','maxlength="10" value="'+pv(f,'pan')+'"')+selF('Blood group',p+'blood',optsOf(BLOOD,f&&f.blood,'- Select -'))+'</div>'
  +H('References (2): neighbour, relative or friend')+'<div class="row">'+[0,1].map(i=>selF('Reference '+(i+1)+' type',p+'r'+(i+1)+'t',optsOf(REFT,r[i]&&r[i].type,'- Select -'))+fld('Reference '+(i+1)+' name',p+'r'+(i+1)+'n','text','value="'+pv(r[i],'name')+'"')+fld('Reference '+(i+1)+' contact no',p+'r'+(i+1)+'p','tel','value="'+pv(r[i],'phone')+'"')).join('')+'</div>'
  +H('Emergency contacts (2)')+'<div class="row">'+[0,1].map(i=>fld('Emergency '+(i+1)+' name',p+'e'+(i+1)+'n','text','value="'+pv(e[i],'name')+'"')+fld('Emergency '+(i+1)+' relation',p+'e'+(i+1)+'r','text','value="'+pv(e[i],'relation')+'"')+fld('Emergency '+(i+1)+' number',p+'e'+(i+1)+'p','tel','value="'+pv(e[i],'phone')+'"')).join('')+'</div>'
@@ -259,15 +263,21 @@ async function prepFile(file,kind){
  const tb=q=>new Promise(r=>c.toBlob(r,'image/jpeg',q));let q=.82,b=await tb(q);while(b&&b.size>1.5*1024*1024&&q>.4){q-=.12;b=await tb(q)}
  if(!b)throw new Error('Could not process this image.');return {blob:b,ext:'jpg',type:'image/jpeg'}}
 async function storeProf(id,P){const old=PROF.find(x=>x.empId===id),docs=Object.assign({},old&&old.docs||{});
- for(const k of Object.keys(P.files)){const file=P.files[k],q=await prepFile(file,k),path=me.id+'/'+id+'/'+k+'.'+q.ext;
+ for(const k of Object.keys(P.files)){const file=P.files[k],q=await prepFile(file,k),path=coOf(me)+'/'+id+'/'+k+'.'+q.ext;
   const u=await sb.storage.from('hrms-docs').upload(path,q.blob,{upsert:true,contentType:q.type});if(u.error)throw new Error('Upload failed ('+k+'): '+u.error.message);
   const o=docs[k];if(o&&o.path&&o.path!==path){try{await sb.storage.from('hrms-docs').remove([o.path])}catch(e){}}
   docs[k]={path:path,name:file.name,size:q.blob.size,at:new Date().toISOString()}}
- await db.collection('profile').doc(id).set(Object.assign({},P.f,{empId:id,co:me.id,docs:docs,updated:new Date().toISOString()}))}
+ await db.collection('profile').doc(id).set(Object.assign({},P.f,{empId:id,co:coOf(me),docs:docs,updated:new Date().toISOString(),updatedBy:me.id}))}
 let editProfId='';
 const profCard=()=>{const x=editProfId&&emp(editProfId);if(!x||x.role==='admin'||x.role==='superadmin'||coOf(x)!==coOf(me))return '';
- return '<div class="card"><h2>Profile and documents: '+esc(x.name)+' ('+esc(x.id)+')</h2>'+profForm('epf_',PROF.find(y=>y.empId===x.id),true)+'<p class="row" style="margin-top:12px"><button data-a="saveProf">Save profile</button><button class="s" data-a="closeProf">Cancel</button></p><div class="err" id="er6"></div></div>'};
+ return '<div class="card"><h2>Profile and documents: '+esc(x.name)+' ('+esc(x.id)+')</h2>'+profInfo(PROF.find(y=>y.empId===x.id))+profForm('epf_',PROF.find(y=>y.empId===x.id),true)+'<p class="row" style="margin-top:12px"><button data-a="saveProf">Save profile</button><button class="s" data-a="closeProf">Cancel</button></p><div class="err" id="er6"></div></div>'};
 const PROFIDS=p=>['phone','dob','aadhaar','pan','blood','r1t','r1n','r1p','r2t','r2n','r2p','e1n','e1r','e1p','e2n','e2r','e2p','bn','ba','bi','bb','pf','esi'].concat(DOCS.map(d=>'f_'+d[0])).map(k=>p+k);
+function profScore(f){f=f||{};const d=f.docs||{},b=f.bank||{},r=f.refs||[],e=f.emerg||[];
+ const it=[['Contact number',!!f.phone],['Date of birth',!!f.dob],['Aadhaar number',!!f.aadhaar],['PAN number',!!f.pan],['Blood group',!!f.blood],['2 references',!!(r[0]&&r[0].phone&&r[1]&&r[1].phone)],['2 emergency contacts',!!(e[0]&&e[0].phone&&e[1]&&e[1].phone)],['Bank details',!!(b.name&&b.acc&&b.ifsc&&b.branch)],['PAN card',!!d.pan],['Aadhaar front',!!d.aaf],['Aadhaar back',!!d.aab],['Passport photo',!!d.photo]];
+ return {done:it.filter(x=>x[1]).length,total:it.length,missing:it.filter(x=>!x[1]).map(x=>x[0])}}
+const profInfo=f=>{const sc=profScore(f);return '<div class="grid" style="margin-bottom:10px"><div class="k"><span class="mut">Profile completed</span><b class="'+(sc.done===sc.total?'ap':'p')+'">'+sc.done+' / '+sc.total+'</b></div></div>'+(sc.missing.length?'<p class="mut">Still to add: '+sc.missing.map(esc).join(', ')+'.</p>':'<p class="mut">Everything has been submitted.</p>')+(f&&f.updated?'<p class="mut">Last updated '+esc(new Date(f.updated).toLocaleString('en-IN'))+(f.updatedBy?' by '+esc(nm(f.updatedBy)):'')+'.</p>':'')};
+function vMyProf(){const f=PROF.find(y=>y.empId===me.id);
+ return '<div class="card"><h2>My profile</h2>'+profInfo(f)+'<p class="mut">Only you and your company Admin can see these details and documents. Changes are saved straight away. PF and ESIC numbers are only needed if they apply to you.</p>'+profForm('mpf_',f,true)+'<p style="margin-top:12px"><button data-a="saveMyProf">Save my profile</button></p><div class="err" id="er7"></div></div>'}
 """
 
 def main():
@@ -324,8 +334,8 @@ def main():
         "if(!f&&(/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)||formBusy())){dirty=1;return}")
     # ---- payroll, salary structure and payslips ----
     rep("if(me.role==='admin')T.push(['emps','Employees'],['rep','Reports']);",
-        "if(me.role==='admin')T.push(['emps','Employees'],['pay','Payroll'],['rep','Reports']);\n  if(!SA&&me.role!=='admin')T.push(['slip','Payslips']);")
-    rep("sa:vSA,hol:vHol}", "sa:vSA,hol:vHol,pay:vPay,slip:vSlip}")
+        "if(me.role==='admin')T.push(['emps','Employees'],['pay','Payroll'],['rep','Reports']);\n  if(!SA&&me.role!=='admin')T.push(['slip','Payslips'],['prof','My Profile']);")
+    rep("sa:vSA,hol:vHol}", "sa:vSA,hol:vHol,pay:vPay,slip:vSlip,prof:vMyProf}")
     rep("</select></div></div><p><button data-a=\"addEmp\">Create</button></p>",
         "</select></div></div>'+salForm('ns_',null)+profForm('npf_',null)+'<p><button data-a=\"addEmp\">Create</button></p>")
     # ---- admin can edit employee details ----
