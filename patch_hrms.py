@@ -93,7 +93,17 @@ NEW_ACTS = r""" async setup(){const n=$('sn').value.trim(),i=$('si').value.trim(
  async saveMyProf(){if(me.role==='admin'||me.role==='superadmin')return;const m=$('er7');
   const P=readProf('mpf_');if(typeof P==='string'){m.textContent=P;return}if(!P){m.textContent='Nothing to save yet.';return}
   m.textContent='Saving and uploading...';
-  try{await storeProf(me.id,P);note='Your profile was saved.';render(1)}catch(e){m.textContent=e.message}},
+  try{const old=PROF.find(y=>y.empId===me.id),ob=(old&&old.bank)||{},nb=P.f.bank||{},ask=['name','acc','ifsc','branch'].some(k=>(nb[k]||'')!==(ob[k]||''))&&['name','acc','ifsc','branch'].some(k=>nb[k]);
+   await storeProf(me.id,P);note=ask?'Your profile was saved. Your bank details change was sent to your Admin for approval.':'Your profile was saved.';render(1)}catch(e){m.textContent=e.message}},
+ async cancelBank(){const cur=rows.profile[me.id];if(!cur||!cur.pendingBank)return;const nd=Object.assign({},cur);delete nd.pendingBank;nd.updated=new Date().toISOString();nd.updatedBy=me.id;
+  try{await db.collection('profile').doc(me.id).set(nd);note='Your bank details change request was cancelled.';render(1)}catch(e){note=e.message;render(1)}},
+ async bankDec(d){const cur=rows.profile[d.i];if(me.role!=='admin'||!cur||!cur.pendingBank||cur.co!==me.id)return;
+  const rm=($('bk_'+d.i)||{value:''}).value.trim();
+  if(d.s==='Rejected'&&!rm){note='Please type a short reason in the Remark box before rejecting.';render(1);return}
+  const nd=Object.assign({},cur),pb=nd.pendingBank;delete nd.pendingBank;
+  if(d.s==='Approved')nd.bank={name:pb.name||'',acc:pb.acc||'',ifsc:pb.ifsc||'',branch:pb.branch||''};
+  nd.bankNote={status:d.s,at:new Date().toISOString(),by:me.id,remark:rm};nd.updated=new Date().toISOString();nd.updatedBy=me.id;
+  try{await db.collection('profile').doc(d.i).set(nd);note='Bank details change '+d.s.toLowerCase()+' for '+nm(d.i)+'.';render(1)}catch(e){note=e.message;render(1)}},
 """
 
 NEW_CSS = r"""@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
@@ -267,17 +277,31 @@ async function storeProf(id,P){const old=PROF.find(x=>x.empId===id),docs=Object.
   const u=await sb.storage.from('hrms-docs').upload(path,q.blob,{upsert:true,contentType:q.type});if(u.error)throw new Error('Upload failed ('+k+'): '+u.error.message);
   const o=docs[k];if(o&&o.path&&o.path!==path){try{await sb.storage.from('hrms-docs').remove([o.path])}catch(e){}}
   docs[k]={path:path,name:file.name,size:q.blob.size,at:new Date().toISOString()}}
- await db.collection('profile').doc(id).set(Object.assign({},P.f,{empId:id,co:coOf(me),docs:docs,updated:new Date().toISOString(),updatedBy:me.id}))}
+ const rec=Object.assign({},P.f,{empId:id,co:coOf(me),docs:docs,updated:new Date().toISOString(),updatedBy:me.id}),self=me.role!=='admin'&&me.role!=='superadmin',ob=(old&&old.bank)||{};
+ if(self){const nb=P.f.bank||{},K=['name','acc','ifsc','branch'],has=K.some(k=>nb[k]),chg=K.some(k=>(nb[k]||'')!==(ob[k]||'')),pb=old&&old.pendingBank;
+  rec.bank=ob;if(old&&old.bankNote)rec.bankNote=old.bankNote;
+  if(has&&chg){const same=pb&&K.every(k=>(pb[k]||'')===(nb[k]||''));rec.pendingBank=same?pb:Object.assign({},nb,{at:new Date().toISOString(),by:me.id});if(!same)delete rec.bankNote}}
+ else{if(old&&old.pendingBank)rec.pendingBank=old.pendingBank;if(old&&old.bankNote)rec.bankNote=old.bankNote}
+ await db.collection('profile').doc(id).set(rec)}
 let editProfId='';
 const profCard=()=>{const x=editProfId&&emp(editProfId);if(!x||x.role==='admin'||x.role==='superadmin'||coOf(x)!==coOf(me))return '';
- return '<div class="card"><h2>Profile and documents: '+esc(x.name)+' ('+esc(x.id)+')</h2>'+profInfo(PROF.find(y=>y.empId===x.id))+profForm('epf_',PROF.find(y=>y.empId===x.id),true)+'<p class="row" style="margin-top:12px"><button data-a="saveProf">Save profile</button><button class="s" data-a="closeProf">Cancel</button></p><div class="err" id="er6"></div></div>'};
+ return '<div class="card"><h2>Profile and documents: '+esc(x.name)+' ('+esc(x.id)+')</h2>'+profInfo(PROF.find(y=>y.empId===x.id))+bankBanner(PROF.find(y=>y.empId===x.id))+profForm('epf_',PROF.find(y=>y.empId===x.id),true)+'<p class="row" style="margin-top:12px"><button data-a="saveProf">Save profile</button><button class="s" data-a="closeProf">Cancel</button></p><div class="err" id="er6"></div></div>'};
 const PROFIDS=p=>['phone','dob','aadhaar','pan','blood','r1t','r1n','r1p','r2t','r2n','r2p','e1n','e1r','e1p','e2n','e2r','e2p','bn','ba','bi','bb','pf','esi'].concat(DOCS.map(d=>'f_'+d[0])).map(k=>p+k);
 function profScore(f){f=f||{};const d=f.docs||{},b=f.bank||{},r=f.refs||[],e=f.emerg||[];
  const it=[['Contact number',!!f.phone],['Date of birth',!!f.dob],['Aadhaar number',!!f.aadhaar],['PAN number',!!f.pan],['Blood group',!!f.blood],['2 references',!!(r[0]&&r[0].phone&&r[1]&&r[1].phone)],['2 emergency contacts',!!(e[0]&&e[0].phone&&e[1]&&e[1].phone)],['Bank details',!!(b.name&&b.acc&&b.ifsc&&b.branch)],['PAN card',!!d.pan],['Aadhaar front',!!d.aaf],['Aadhaar back',!!d.aab],['Passport photo',!!d.photo]];
  return {done:it.filter(x=>x[1]).length,total:it.length,missing:it.filter(x=>!x[1]).map(x=>x[0])}}
 const profInfo=f=>{const sc=profScore(f);return '<div class="grid" style="margin-bottom:10px"><div class="k"><span class="mut">Profile completed</span><b class="'+(sc.done===sc.total?'ap':'p')+'">'+sc.done+' / '+sc.total+'</b></div></div>'+(sc.missing.length?'<p class="mut">Still to add: '+sc.missing.map(esc).join(', ')+'.</p>':'<p class="mut">Everything has been submitted.</p>')+(f&&f.updated?'<p class="mut">Last updated '+esc(new Date(f.updated).toLocaleString('en-IN'))+(f.updatedBy?' by '+esc(nm(f.updatedBy)):'')+'.</p>':'')};
-function vMyProf(){const f=PROF.find(y=>y.empId===me.id);
- return '<div class="card"><h2>My profile</h2>'+profInfo(f)+'<p class="mut">Only you and your company Admin can see these details and documents. Changes are saved straight away. PF and ESIC numbers are only needed if they apply to you.</p>'+profForm('mpf_',f,true)+'<p style="margin-top:12px"><button data-a="saveMyProf">Save my profile</button></p><div class="err" id="er7"></div></div>'}
+function vMyProf(){const f=PROF.find(y=>y.empId===me.id),f2=f&&f.pendingBank?Object.assign({},f,{bank:f.pendingBank}):f;
+ return '<div class="card"><h2>My profile</h2>'+profInfo(f)+bankBanner(f)+'<p class="mut">Only you and your company Admin can see these details and documents. Changes are saved straight away, except bank details: a change to your bank details is sent to your Admin for approval. PF and ESIC numbers are only needed if they apply to you.</p>'+profForm('mpf_',f2,true)+'<p style="margin-top:12px"><button data-a="saveMyProf">Save my profile</button></p><div class="err" id="er7"></div></div>'}
+const bankTxt=b=>b&&(b.name||b.acc)?esc(b.name||'')+'<br>A/c '+esc(b.acc||'')+'<br>IFSC '+esc(b.ifsc||'')+'<br>'+esc(b.branch||''):'<span class="mut">Not set</span>';
+const bankPending=()=>PROF.filter(x=>x.pendingBank&&x.co===me.id);
+const bankBanner=f=>{if(!f)return '';
+ if(f.pendingBank)return me.role==='admin'?'<p class="p"><b>A bank details change is waiting for your approval.</b> Open the Approvals tab to approve or reject it.</p>':'<p class="p"><b>Your bank details change is waiting for Admin approval.</b> Until it is approved, your current approved details stay in use. <button type="button" class="s" data-a="cancelBank">Cancel request</button></p>';
+ const n=f.bankNote;if(!n||me.role==='admin')return '';
+ return n.status==='Rejected'?'<p class="rj"><b>Your last bank details change was rejected.</b> Reason: '+esc(n.remark||'-')+'</p>':'<p class="ap"><b>Your bank details change was approved.</b></p>'};
+function bankReqCard(){if(me.role!=='admin')return '';const L=bankPending();
+ return '<div class="card"><h2>Bank detail change requests ('+L.length+')</h2><p class="mut">Employees cannot change their bank details directly. Please confirm each request with the employee, then approve or reject it. Only approved details are used.</p>'+tbl(['Employee','Current (approved)','Requested','Requested on','Remark','Action'],L.map(x=>{const n=x.pendingBank;return '<tr><td>'+esc(nm(x.empId))+' ('+esc(x.empId)+')</td><td>'+bankTxt(x.bank)+'</td><td>'+bankTxt(n)+'</td><td>'+esc(n.at?new Date(n.at).toLocaleDateString('en-IN'):'')+'</td><td><input id="bk_'+esc(x.empId)+'" style="min-width:140px"></td><td><button class="g" data-a="bankDec" data-i="'+esc(x.empId)+'" data-s="Approved">Approve</button> <button class="r" data-a="bankDec" data-i="'+esc(x.empId)+'" data-s="Rejected">Reject</button></td></tr>'}))+'</div>'}
+const vApprAll=()=>bankReqCard()+vAppr();
 """
 
 def main():
@@ -332,6 +356,10 @@ def main():
     # ---- profile / documents: do not wipe a half-filled form ----
     rep("if(!f&&/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)){dirty=1;return}",
         "if(!f&&(/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)||formBusy())){dirty=1;return}")
+    # ---- bank change approvals ----
+    rep("if(isMgr())T.push(['appr','Approvals']);",
+        "if(isMgr())T.push(['appr','Approvals'+(me.role==='admin'&&bankPending().length?' ('+bankPending().length+' bank)':'')]);")
+    rep("appr:vAppr,", "appr:vApprAll,")
     # ---- payroll, salary structure and payslips ----
     rep("if(me.role==='admin')T.push(['emps','Employees'],['rep','Reports']);",
         "if(me.role==='admin')T.push(['emps','Employees'],['pay','Payroll'],['rep','Reports']);\n  if(!SA&&me.role!=='admin')T.push(['slip','Payslips'],['prof','My Profile']);")
