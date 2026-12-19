@@ -30,19 +30,24 @@ const editEmpCard=()=>{const x=editEmpId&&emp(editEmpId);if(!x||x.role==='admin'
  const mg=E.filter(y=>(y.role==='manager'||y.role==='admin')&&y.active!==false&&coOf(y)===coOf(me)&&y.id!==x.id);
  return '<div class="card"><h2>Edit employee: '+esc(x.name)+' ('+esc(x.id)+')</h2><div class="row">'+fld('Name','ee_n','text','value="'+esc(x.name)+'"')+fld('Department','ee_d','text','value="'+esc(x.dept||'')+'"')+fld('Branch Name','ee_b','text','list="brl" value="'+esc(x.branch||'')+'"')+fld('Joining date','ee_j','date','value="'+esc(x.joined||x.created||'')+'"')+'<div><label for="ee_r">Role</label><select id="ee_r"><option value="employee"'+(x.role==='employee'?' selected':'')+'>Employee</option><option value="manager"'+(x.role==='manager'?' selected':'')+'>Manager</option></select></div><div><label for="ee_m">Reporting manager</label><select id="ee_m"><option value="">- None (Admin approves) -</option>'+mg.map(y=>'<option value="'+esc(y.id)+'"'+(x.managerId===y.id?' selected':'')+'>'+esc(y.name)+' ('+esc(y.id)+')</option>').join('')+'</select></div></div>'+salForm('es_',SAL.find(s=>s.empId===x.id))+'<p class="mut">Changing the joining date changes the leave balance calculation. The employee ID cannot be changed. Use Reset PIN to change a PIN.</p><p class="row"><button data-a="saveEmp">Save changes</button><button class="s" data-a="closeEmp">Cancel</button></p><div class="err" id="er5"></div></div>'};
 async function fn(body){const r=await sb.functions.invoke('hrms-admin',{body});if(r.error){let m=r.error.message;try{const j=await r.error.context.json();if(j&&j.error)m=j.error}catch(e){}return m}return r.data&&r.data.error?r.data.error:''}
-async function start(id){me={id};authed=true;ld={e:0,a:0,l:0,h:0};render(1);try{await loadAll();listen();await autoPayroll()}catch(e){note='Database error: '+(e.message||e);COLS.forEach(n=>ld[KEY[n]]=1)}render(1)}
-async function doLogout(){me=null;authed=false;if(chan){try{sb.removeChannel(chan)}catch(e){}chan=null}try{await sb.auth.signOut()}catch(e){}rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{},profile:{}};E=[];A=[];Lv=[];H=[];SAL=[];PAY=[];PROF=[];ld={e:0,a:0,l:0,h:0}}
+async function start(id){offlineMode=false;me={id};authed=true;ld={e:0,a:0,l:0,h:0};render(1);
+ try{await loadAll();applyQueueOverlay();listen();await offSave('');await syncPunches();await autoPayroll()}
+ catch(e){if(isNet(e)&&offLoad(id)){enterOffline(id,'');note='No internet connection. You can still punch in and out; your punches will sync automatically.';render(1);return}
+  note='Database error: '+(e.message||e);COLS.forEach(n=>ld[KEY[n]]=1)}render(1)}
+async function doLogout(){offlineMode=false;offlinePin='';me=null;authed=false;if(chan){try{sb.removeChannel(chan)}catch(e){}chan=null}try{await sb.auth.signOut()}catch(e){}rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{},profile:{}};E=[];A=[];Lv=[];H=[];SAL=[];PAY=[];PROF=[];ld={e:0,a:0,l:0,h:0}}
 const pinCard=()=>'<div class="card"><h2>Change my PIN</h2><div class="row">'+fld('New PIN (min 4)','cp_p','password')+'<div><button data-a="changePin">Change</button></div></div><div class="err" id="cp_m"></div></div>';
 (async()=>{
   $('root').addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.disabled)act[b.dataset.a](b.dataset)});
   $('root').addEventListener('focusout',()=>setTimeout(()=>{if(dirty&&!formBusy()&&!/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))render(1)},50));
   sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'&&authed)setTimeout(()=>doLogout().then(()=>render(1)),0)});
   try{const s=(await sb.auth.getSession()).data.session;if(s&&s.user&&s.user.email){authReady=true;await start(s.user.email.split('@')[0].toUpperCase());return}}catch(e){}
+  if(navigator.onLine===false)note='You are offline. If you have logged in on this device before, enter your ID and PIN to punch in or out. Your punches will sync when the internet is back.';
   authReady=true;render(1)
 })();
 """
 
-NEW_GATE = r"""  if(!authReady||(authed&&!(ld.e&&ld.a&&ld.l&&ld.h))){R.innerHTML='<p class="mut">Loading…</p>';return}
+NEW_GATE = r"""  if(offlineMode&&me&&authed){R.innerHTML=offlineView();return}
+  if(!authReady||(authed&&!(ld.e&&ld.a&&ld.l&&ld.h))){R.innerHTML='<p class="mut">Loading…</p>';return}
   if(!authed)me=null;
   if(me){const x=emp(me.id);if(!x||x.active===false){me=null;authed=false;note='Your account is inactive or not set up. Contact your Admin.';doLogout()}else me=x}
   if(!me){R.innerHTML=showSetup?setup():login();return}
@@ -50,12 +55,14 @@ NEW_GATE = r"""  if(!authReady||(authed&&!(ld.e&&ld.a&&ld.l&&ld.h))){R.innerHTML
 
 NEW_ACTS = r""" async setup(){const n=$('sn').value.trim(),i=$('si').value.trim().toUpperCase(),p=$('sp').value,k=$('sk').value.trim();if(!n||!i||p.length<4||!k)return er('Enter name, ID, PIN (min 4) and the setup key.');
   er('Creating...');const m=await fn({action:'bootstrap',name:n,id:i,pin:p,key:k});if(m)return er(m);showSetup=false;note='Super Admin created. Please log in.';render(1)},
- async login(){const i=$('li').value.trim().toUpperCase(),p=$('lp').value;note='';if(!i||!p)return er('Enter ID and PIN.');er('Signing in...');
-  const r=await sb.auth.signInWithPassword({email:emailOf(i),password:PW(p)});if(r.error)return er('Invalid ID or PIN.');tab='day';await start(i)},
+ async login(){const i=$('li').value.trim().toUpperCase(),p=$('lp').value;note='';if(!i||!p)return er('Enter ID and PIN.');if(navigator.onLine===false)return offlineLogin(i,p);er('Signing in...');
+  let r;try{r=await withTimeout(sb.auth.signInWithPassword({email:emailOf(i),password:PW(p)}),10000)}catch(e){r={error:e}}
+  if(r.error){if(isNet(r.error)){if(offLoad(i))return offlineLogin(i,p);return er('Cannot reach the server. Please check your internet connection.')}return er('Invalid ID or PIN.')}
+  tab='day';await start(i);if(authed&&!offlineMode)offSave(p)},
  async logout(){await doLogout();render(1)},
  showSetup(){showSetup=true;note='';render(1)},
  hideSetup(){showSetup=false;render(1)},
- async changePin(){const p=$('cp_p').value,m=$('cp_m');if(p.length<4){m.textContent='PIN must be at least 4 characters.';return}const r=await sb.auth.updateUser({password:PW(p)});m.textContent=r.error?r.error.message:'PIN changed.';if(!r.error)$('cp_p').value=''},
+ async changePin(){const p=$('cp_p').value,m=$('cp_m');if(p.length<4){m.textContent='PIN must be at least 4 characters.';return}const r=await sb.auth.updateUser({password:PW(p)});m.textContent=r.error?r.error.message:'PIN changed.';if(!r.error){$('cp_p').value='';offSave(p)}},
  editEmp(d){editEmpId=d.i;render(1)},
  closeEmp(){editEmpId='';render(1)},
  async saveEmp(){const x=emp(editEmpId),m=$('er5');if(me.role!=='admin'||!x||x.role==='admin'||x.role==='superadmin'||coOf(x)!==me.id)return;
@@ -95,6 +102,7 @@ NEW_ACTS = r""" async setup(){const n=$('sn').value.trim(),i=$('si').value.trim(
   m.textContent='Saving and uploading...';
   try{const old=PROF.find(y=>y.empId===me.id),ob=(old&&old.bank)||{},nb=P.f.bank||{},ask=['name','acc','ifsc','branch'].some(k=>(nb[k]||'')!==(ob[k]||''))&&['name','acc','ifsc','branch'].some(k=>nb[k]);
    await storeProf(me.id,P);note=ask?'Your profile was saved. Your bank details change was sent to your Admin for approval.':'Your profile was saved.';render(1)}catch(e){m.textContent=e.message}},
+ dropFailed(){qSave(qLoad().filter(x=>!x.err));render(1)},
  async cancelBank(){const cur=rows.profile[me.id];if(!cur||!cur.pendingBank)return;const nd=Object.assign({},cur);delete nd.pendingBank;nd.updated=new Date().toISOString();nd.updatedBy=me.id;
   try{await db.collection('profile').doc(me.id).set(nd);note='Your bank details change request was cancelled.';render(1)}catch(e){note=e.message;render(1)}},
  async bankDec(d){const cur=rows.profile[d.i];if(me.role!=='admin'||!cur||!cur.pendingBank||cur.co!==me.id)return;
@@ -304,9 +312,97 @@ function bankReqCard(){if(me.role!=='admin')return '';const L=bankPending();
 const vApprAll=()=>bankReqCard()+vAppr();
 """
 
+OFFLINE_JS = r"""let offlineMode=false,offlinePin='',syncing=false,reconnecting=false;
+const isNet=e=>/failed to fetch|networkerror|network request failed|load failed|timed out|err_internet|fetch failed|offline/i.test(String((e&&e.message)||e||''));
+const withTimeout=(p,ms)=>Promise.race([p,new Promise((_,j)=>setTimeout(()=>j(new Error('Request timed out')),ms))]);
+const b64=u=>btoa(String.fromCharCode.apply(null,new Uint8Array(u))),unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const qKey=id=>'hrms_q_'+id,offKey=id=>'hrms_off_'+id;
+const qLoad=id=>{try{return JSON.parse(localStorage.getItem(qKey(id||(me&&me.id)))||'[]')}catch(e){return []}};
+const qSave=(q,id)=>{try{localStorage.setItem(qKey(id||me.id),JSON.stringify(q))}catch(e){}};
+const offLoad=id=>{try{return JSON.parse(localStorage.getItem(offKey(id))||'null')}catch(e){return null}};
+async function pinHash(pin,salt){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode('hrms|'+pin),'PBKDF2',false,['deriveBits']);return b64(await crypto.subtle.deriveBits({name:'PBKDF2',salt:salt,iterations:150000,hash:'SHA-256'},k,256))}
+async function offSave(pin){try{const x=emp(me.id);if(!x||x.role==='superadmin')return;const old=offLoad(x.id)||{},o={id:x.id,me:x,adm:emp(coOf(x))||x,saved:new Date().toISOString(),salt:old.salt,hash:old.hash};
+ if(pin){const salt=crypto.getRandomValues(new Uint8Array(16));o.salt=b64(salt);o.hash=await pinHash(pin,salt)}
+ const t=ymd(new Date()),r=rows.attendance[x.id+'_'+t];if(r)o.today={date:t,rec:r};
+ localStorage.setItem(offKey(x.id),JSON.stringify(o))}catch(e){}}
+function applyQueueOverlay(){if(!me)return;let ch=false;qLoad().forEach(it=>{if(it.t==='in'){if(!rows.attendance[it.id]){rows.attendance[it.id]=Object.assign({},it.data);ch=true}}else{const r=rows.attendance[it.id];if(r&&!r.out){rows.attendance[it.id]=Object.assign({},r,it.patch);ch=true}}});if(ch)push('attendance')}
+function enterOffline(id,pin){const o=offLoad(id);if(!o||!o.me)return false;
+ rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{},profile:{}};E=[];A=[];Lv=[];H=[];SAL=[];PAY=[];PROF=[];
+ const t=ymd(new Date());if(o.today&&o.today.date===t)rows.attendance[id+'_'+t]=o.today.rec;
+ E=[o.adm,o.me].filter((x,i,a)=>x&&a.findIndex(y=>y.id===x.id)===i);me=o.me;offlineMode=true;offlinePin=pin||'';authed=true;ld={e:1,a:1,l:1,h:1,s:1,p:1,f:1};applyQueueOverlay();push('attendance');return true}
+async function offlineLogin(i,p){const o=offLoad(i);if(!o||!o.hash)return er('No saved login for this ID on this device. Offline login only works if you have logged in on this device before, while online.');
+ let f={};try{f=JSON.parse(localStorage.getItem('hrms_offfail')||'{}')}catch(e){}
+ if(f.n>=5&&Date.now()-f.t<300000)return er('Too many wrong attempts. Please wait a few minutes and try again.');
+ const h=await pinHash(p,unb64(o.salt));
+ if(h!==o.hash){const n=(f.n||0)+1;try{localStorage.setItem('hrms_offfail',JSON.stringify({n:n,t:Date.now()}))}catch(e){}return er('Invalid ID or PIN.')}
+ try{localStorage.removeItem('hrms_offfail')}catch(e){}
+ note='You are offline. You can still punch in and out. Your punches are saved on this device and will sync when the internet is back.';enterOffline(i,p);tab='day';render(1)}
+const errKind=e=>((!e.code&&isNet(e))||e.code==='PGRST301'||/jwt/i.test(e.message||''))?'net':(e.message||'Rejected by the server');
+async function syncOne(it){try{
+ if(it.t==='in'){const r=await sb.from('hrms_docs').insert({coll:'attendance',id:it.id,data:it.data});if(!r.error)return 'done';if(r.error.code==='23505')return 'done';return errKind(r.error)}
+ const g=await sb.from('hrms_docs').select('data').eq('coll','attendance').eq('id',it.id).maybeSingle();
+ if(g.error)return errKind(g.error);if(!g.data)return 'No punch-in was found for this punch-out.';if(g.data.data.out)return 'done';
+ const u=await sb.from('hrms_docs').update({data:Object.assign({},g.data.data,it.patch)}).eq('coll','attendance').eq('id',it.id).select('id');
+ if(u.error)return errKind(u.error);if(!u.data||!u.data.length)return 'The server did not accept this punch-out.';return 'done'}catch(e){return isNet(e)?'net':(e.message||'Error')}}
+async function syncPunches(){if(syncing||offlineMode||!authed||!me||navigator.onLine===false)return;let q=qLoad();if(!q.filter(x=>!x.err).length)return;syncing=true;let done=0,bad=0;
+ try{try{await sb.auth.getSession()}catch(e){}
+  for(let i=0;i<q.length;i++){const it=q[i];if(it.err)continue;const r=await syncOne(it);if(r==='net')break;if(r==='done'){q[i]=null;done++}else{it.err=r;bad++}}
+  q=q.filter(Boolean);qSave(q)}finally{syncing=false}
+ if(done||bad){try{await loadAll();applyQueueOverlay();await offSave('')}catch(e){}
+  if(done)note=done+' punch'+(done>1?'es':'')+' saved offline '+(done>1?'were':'was')+' synced to the server.';if(bad)note=(note?note+' ':'')+bad+' could not be accepted by the server.';render(1)}}
+async function tryReconnect(){if(!offlineMode||navigator.onLine===false||reconnecting)return;reconnecting=true;
+ try{const id=me.id;let ses=null;try{ses=(await withTimeout(sb.auth.getSession(),8000)).data.session}catch(e){}
+  if(!ses&&offlinePin){let r;try{r=await withTimeout(sb.auth.signInWithPassword({email:emailOf(id),password:PW(offlinePin)}),10000)}catch(e){return}
+   if(r.error){if(!isNet(r.error)){note='You are back online, but your PIN no longer works. Please log out and log in again with your new PIN. Your saved punches are kept.';offlinePin='';render(1)}return}ses=r.data.session}
+  if(!ses)return;await start(id)}finally{reconnecting=false}}
+async function punchWrite(kind,t,L){const id=me.id+'_'+t,now=new Date().toISOString(),rec={empId:me.id,date:t,in:now,out:'',inLoc:L},patch={out:now,outLoc:L};
+ if(!offlineMode&&navigator.onLine!==false){
+  try{await withTimeout(kind==='in'?db.collection('attendance').doc(id).set(rec):db.collection('attendance').doc(id).update(patch),9000);offSave('');return}catch(e){if(!isNet(e)){note=e.message;return}}}
+ const q=qLoad();
+ if(kind==='in'){const d=Object.assign({},rec,{offlineIn:true});q.push({t:'in',id:id,date:t,data:d,at:now});rows.attendance[id]=Object.assign({},d)}
+ else{const p=Object.assign({},patch,{offlineOut:true});q.push({t:'out',id:id,patch:p,at:now});rows.attendance[id]=Object.assign({},rows.attendance[id]||{},p)}
+ qSave(q);push('attendance');offSave('');note='No internet: your punch '+(kind==='in'?'in':'out')+' was saved on this device and will sync automatically.'}
+function syncBanner(){if(!me||offlineMode)return '';const q=qLoad(),bad=q.filter(x=>x.err),wait=q.length-bad.length;let h='';
+ if(navigator.onLine===false)h+='<div class="err">You are offline. Punches are saved on this device and will sync automatically.</div>';
+ if(wait)h+='<div class="p" style="font-size:13px;font-weight:600;margin:6px 0">'+wait+' punch'+(wait>1?'es':'')+' saved on this device, waiting to sync.</div>';
+ if(bad.length)h+='<div class="err">'+bad.length+' offline punch'+(bad.length>1?'es were':' was')+' not accepted by the server: '+esc(bad[0].err)+'. Please tell your Admin. <button class="s" data-a="dropFailed">Dismiss</button></div>';return h}
+function queueCard(){const q=qLoad();return '<div class="card"><h2>Saved on this device ('+q.length+')</h2>'+tbl(['Punch','Time','Status'],q.map(it=>'<tr><td>'+(it.t==='in'?'Punch in':'Punch out')+'</td><td>'+esc(new Date(it.at).toLocaleString('en-IN'))+'</td><td>'+(it.err?'<span class="rj">Not accepted: '+esc(it.err)+'</span>':'<span class="p">Waiting to sync</span>')+'</td></tr>'))+'</div>'}
+function offlineView(){const t=ymd(new Date()),a=rows.attendance[me.id+'_'+t];
+ return '<div class="bar"><div class="brand"><img class="logo" src="'+LOGO_I+'" alt="OpsSaathi logo"><div><h1>OpsSaathi Solutions Private Limited</h1><span class="mut">'+esc(me.name)+' ('+esc(me.id)+') · Offline mode</span></div></div><button class="s" data-a="logout">Log out</button></div>'
+ +'<div class="card"><h2>You are offline</h2><p class="mut">You can still punch in and out. Punches are saved on this device and will be sent to the server automatically when the internet is back. Keep this page open, or log in again later: saved punches are not lost.</p></div>'
+ +(note?'<div class="err">'+esc(note)+'</div>':'')
+ +'<div class="card"><h2>Today · '+fd(t)+'</h2><p>Punch in: <b>'+(a&&a.in?tm(a.in):'-')+'</b> &nbsp; Punch out: <b>'+(a&&a.out?tm(a.out):'-')+'</b></p><div class="row"><button class="g" data-a="pin" '+(a&&a.in?'disabled':'')+'>Punch In</button><button class="r" data-a="pout" '+(!a||!a.in||a.out?'disabled':'')+'>Punch Out</button></div></div>'+queueCard()}
+addEventListener('online',()=>{if(offlineMode)tryReconnect();else if(authed)syncPunches();render()});
+addEventListener('offline',()=>render());
+setInterval(()=>{if(offlineMode)tryReconnect();else if(authed)syncPunches()},15000);
+"""
+
+SW_JS = r"""const V='hrms-__V__';
+const CORE=['/','/manifest.webmanifest','/icon.png'];
+const EXT=['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js','https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js'];
+self.addEventListener('install',e=>{e.waitUntil((async()=>{const c=await caches.open(V);
+ for(const u of CORE){try{await c.add(u)}catch(_){}}
+ for(const u of EXT){try{await c.put(u,await fetch(new Request(u,{mode:'no-cors'})))}catch(_){}}
+ self.skipWaiting()})())});
+self.addEventListener('activate',e=>{e.waitUntil((async()=>{for(const k of await caches.keys())if(k!==V)await caches.delete(k);await self.clients.claim()})())});
+async function netFirst(req){const c=await caches.open(V);
+ try{const res=await Promise.race([fetch(req),new Promise((_,j)=>setTimeout(()=>j(new Error('slow')),4000))]);if(res&&res.ok)c.put('/',res.clone());return res}
+ catch(_){const m=await c.match('/');return m||Response.error()}}
+async function swr(req){const c=await caches.open(V),m=await c.match(req);
+ const f=fetch(req).then(res=>{if(res&&(res.ok||res.type==='opaque'))c.put(req,res.clone());return res}).catch(()=>m);
+ return m||f}
+self.addEventListener('fetch',e=>{const r=e.request,u=new URL(r.url);if(r.method!=='GET')return;
+ if(u.hostname.endsWith('supabase.co')||u.hostname.endsWith('supabase.in'))return;
+ if(r.mode==='navigate'){e.respondWith(netFirst(r));return}
+ if(u.origin===location.origin||u.hostname==='cdn.jsdelivr.net'||u.hostname==='fonts.googleapis.com'||u.hostname==='fonts.gstatic.com')e.respondWith(swr(r))});
+"""
+
+MANIFEST = '''{"name":"OpsSaathi Attendance","short_name":"OpsSaathi","start_url":"/","scope":"/","display":"standalone","background_color":"#f3f2ff","theme_color":"#6366f1","icons":[{"src":"/icon.png","sizes":"any","type":"image/png"}]}'''
+
 def main():
     src, out = sys.argv[1], (sys.argv[2] if len(sys.argv) > 2 else 'index.html')
     s = open(src, encoding='utf-8').read().replace('\r\n', '\n')
+    orig = s
 
     def rep(old, new):
         nonlocal s
@@ -320,7 +416,7 @@ def main():
         s = s[:i] + new + s[j:]
 
     rep('<script>\nconst LOGO=', CDN)
-    cut("(async()=>{\n  try{db=await claude.use('db')}", 'function render(f){', NEW_INIT + PAY_JS + PROF_JS)
+    cut("(async()=>{\n  try{db=await claude.use('db')}", 'function render(f){', NEW_INIT + PAY_JS + PROF_JS + OFFLINE_JS)
     cut('  if(!(ld.e&&ld.a&&ld.l&&ld.h)){R.innerHTML=', '  const SA=me.role===', NEW_GATE)
     rep("hol:vHol}[tab])();", "hol:vHol}[tab])()+pinCard();")
     cut(' async setup(){', " tab(d){tab=d.t", NEW_ACTS)
@@ -356,6 +452,16 @@ def main():
     # ---- profile / documents: do not wipe a half-filled form ----
     rep("if(!f&&/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)){dirty=1;return}",
         "if(!f&&(/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)||formBusy())){dirty=1;return}")
+    # ---- offline punching ----
+    rep("<meta charset=\"utf-8\">", "<meta charset=\"utf-8\">\n<link rel=\"manifest\" href=\"/manifest.webmanifest\">\n<meta name=\"theme-color\" content=\"#6366f1\">\n<script>if('serviceWorker' in navigator)addEventListener('load',function(){navigator.serviceWorker.register('/sw.js').catch(function(){})})</script>")
+    rep("+(note?'<div class=\"err\">'+esc(note)+'</div>':'')+({day:vDay", "+syncBanner()+(note?'<div class=\"err\">'+esc(note)+'</div>':'')+({day:vDay")
+    rep("try{await db.collection('attendance').doc(me.id+'_'+t).set({empId:me.id,date:t,in:new Date().toISOString(),out:'',inLoc:L})}catch(e){note=e.message}punching=false;render(1)},",
+        "await punchWrite('in',t,L);punching=false;render(1)},")
+    rep("try{await db.collection('attendance').doc(me.id+'_'+t).update({out:new Date().toISOString(),outLoc:L})}catch(e){note=e.message}punching=false;render(1)},",
+        "await punchWrite('out',t,L);punching=false;render(1)},")
+    rep("tm(x.in)+'</td><td>'+tm(x.out)+'</td>'+w+", "tm(x.in)+(x.offlineIn?' (offline)':'')+'</td><td>'+tm(x.out)+(x.offlineOut?' (offline)':'')+'</td>'+w+")
+    rep("'Punch In Location','Punch Out Location']]", "'Punch In Location','Punch Out Location','Offline punch']]")
+    rep("a?locTxt(a.inLoc):'',a?locTxt(a.outLoc):'']", "a?locTxt(a.inLoc):'',a?locTxt(a.outLoc):'',a&&(a.offlineIn||a.offlineOut)?'Offline punch, synced '+String(a.outSyncedAt||a.inSyncedAt||'').replace('T',' ').slice(0,16)+' UTC':'']")
     # ---- bank change approvals ----
     rep("if(isMgr())T.push(['appr','Approvals']);",
         "if(isMgr())T.push(['appr','Approvals'+(me.role==='admin'&&bankPending().length?' ('+bankPending().length+' bank)':'')]);")
@@ -371,7 +477,15 @@ def main():
         """<button class="s" data-a="editEmp" data-i="'+esc(x.id)+'">Edit</button> <button class="s" data-a="editProf" data-i="'+esc(x.id)+'">Profile</button> <button class="s" data-a="tog" data-i="'+esc(x.id)+'">""")
     rep("""<div class="card"><h2>Create employee ID</h2>""",
         """'+editEmpCard()+profCard()+'<div class="card"><h2>Create employee ID</h2>""")
+    import os, re, base64, time
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     open(out, 'w', encoding='utf-8').write(s)
+    d = os.path.dirname(os.path.abspath(out))
+    open(os.path.join(d, 'sw.js'), 'w', encoding='utf-8').write(SW_JS.replace('__V__', str(int(time.time()))))
+    open(os.path.join(d, 'manifest.webmanifest'), 'w', encoding='utf-8').write(MANIFEST)
+    m = re.search(r"const LOGO='data:image/png;base64,([A-Za-z0-9+/=]+)'", orig)
+    if m:
+        open(os.path.join(d, 'icon.png'), 'wb').write(base64.b64decode(m.group(1)))
     print('OK -> ' + out)
 
 if __name__ == '__main__':
