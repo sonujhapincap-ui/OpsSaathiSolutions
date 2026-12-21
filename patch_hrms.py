@@ -32,7 +32,7 @@ const editEmpCard=()=>{const x=editEmpId&&emp(editEmpId);if(!x||x.role==='admin'
 async function fn(body){const r=await sb.functions.invoke('hrms-admin',{body});if(r.error){let m=r.error.message;try{const j=await r.error.context.json();if(j&&j.error)m=j.error}catch(e){}return m}return r.data&&r.data.error?r.data.error:''}
 async function start(id){offlineMode=false;me={id};authed=true;ld={e:0,a:0,l:0,h:0};render(1);
  try{await loadAll();applyQueueOverlay();listen();await offSave('');await syncPunches();await autoPayroll()}
- catch(e){if(isNet(e)&&offLoad(id)){enterOffline(id,'');note='No internet connection. You can still punch in and out; your punches will sync automatically.';render(1);return}
+ catch(e){if(isNet(e)&&offLoad(id)&&enterOffline(id,'')){note='No internet connection. You can still punch in and out; your punches will sync automatically.';render(1);return}
   note='Database error: '+(e.message||e);COLS.forEach(n=>ld[KEY[n]]=1)}render(1)}
 async function doLogout(){offlineMode=false;offlinePin='';me=null;authed=false;if(chan){try{sb.removeChannel(chan)}catch(e){}chan=null}try{await sb.auth.signOut()}catch(e){}rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{},profile:{}};E=[];A=[];Lv=[];H=[];SAL=[];PAY=[];PROF=[];ld={e:0,a:0,l:0,h:0}}
 const pinCard=()=>'<div class="card"><h2>Change my PIN</h2><div class="row">'+fld('New PIN (min 4)','cp_p','password')+'<div><button data-a="changePin">Change</button></div></div><div class="err" id="cp_m"></div></div>';
@@ -321,16 +321,18 @@ const qLoad=id=>{try{return JSON.parse(localStorage.getItem(qKey(id||(me&&me.id)
 const qSave=(q,id)=>{try{localStorage.setItem(qKey(id||me.id),JSON.stringify(q))}catch(e){}};
 const offLoad=id=>{try{return JSON.parse(localStorage.getItem(offKey(id))||'null')}catch(e){return null}};
 async function pinHash(pin,salt){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode('hrms|'+pin),'PBKDF2',false,['deriveBits']);return b64(await crypto.subtle.deriveBits({name:'PBKDF2',salt:salt,iterations:150000,hash:'SHA-256'},k,256))}
-async function offSave(pin){try{const x=emp(me.id);if(!x||x.role==='superadmin')return;const old=offLoad(x.id)||{},o={id:x.id,me:x,adm:emp(coOf(x))||x,saved:new Date().toISOString(),salt:old.salt,hash:old.hash};
+const offAllowed=o=>!!(o&&o.adm&&o.adm.rules&&o.adm.rules.punchMode==='both');
+async function offSave(pin){try{const x=emp(me.id);if(!x||x.role==='superadmin')return;if(RU(x).punchMode!=='both'){localStorage.removeItem(offKey(x.id));return}const old=offLoad(x.id)||{},o={id:x.id,me:x,adm:emp(coOf(x))||x,saved:new Date().toISOString(),salt:old.salt,hash:old.hash};
  if(pin){const salt=crypto.getRandomValues(new Uint8Array(16));o.salt=b64(salt);o.hash=await pinHash(pin,salt)}
  const t=ymd(new Date()),r=rows.attendance[x.id+'_'+t];if(r)o.today={date:t,rec:r};
  localStorage.setItem(offKey(x.id),JSON.stringify(o))}catch(e){}}
 function applyQueueOverlay(){if(!me)return;let ch=false;qLoad().forEach(it=>{if(it.t==='in'){if(!rows.attendance[it.id]){rows.attendance[it.id]=Object.assign({},it.data);ch=true}}else{const r=rows.attendance[it.id];if(r&&!r.out){rows.attendance[it.id]=Object.assign({},r,it.patch);ch=true}}});if(ch)push('attendance')}
-function enterOffline(id,pin){const o=offLoad(id);if(!o||!o.me)return false;
+function enterOffline(id,pin){const o=offLoad(id);if(!o||!o.me||!offAllowed(o))return false;
  rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{},profile:{}};E=[];A=[];Lv=[];H=[];SAL=[];PAY=[];PROF=[];
  const t=ymd(new Date());if(o.today&&o.today.date===t)rows.attendance[id+'_'+t]=o.today.rec;
  E=[o.adm,o.me].filter((x,i,a)=>x&&a.findIndex(y=>y.id===x.id)===i);me=o.me;offlineMode=true;offlinePin=pin||'';authed=true;ld={e:1,a:1,l:1,h:1,s:1,p:1,f:1};applyQueueOverlay();push('attendance');return true}
-async function offlineLogin(i,p){const o=offLoad(i);if(!o||!o.hash)return er('No saved login for this ID on this device. Offline login only works if you have logged in on this device before, while online.');
+async function offlineLogin(i,p){const o=offLoad(i);if(!o||!o.hash)return er('No saved login for this ID on this device. Offline login only works if your company has offline punching enabled and you have logged in on this device before, while online.');
+ if(!offAllowed(o))return er('Offline punching is not enabled for your company. Please connect to the internet to punch in or out.');
  let f={};try{f=JSON.parse(localStorage.getItem('hrms_offfail')||'{}')}catch(e){}
  if(f.n>=5&&Date.now()-f.t<300000)return er('Too many wrong attempts. Please wait a few minutes and try again.');
  const h=await pinHash(p,unb64(o.salt));
@@ -358,12 +360,13 @@ async function tryReconnect(){if(!offlineMode||navigator.onLine===false||reconne
 async function punchWrite(kind,t,L){const id=me.id+'_'+t,now=new Date().toISOString(),rec={empId:me.id,date:t,in:now,out:'',inLoc:L},patch={out:now,outLoc:L};
  if(!offlineMode&&navigator.onLine!==false){
   try{await withTimeout(kind==='in'?db.collection('attendance').doc(id).set(rec):db.collection('attendance').doc(id).update(patch),9000);offSave('');return}catch(e){if(!isNet(e)){note=e.message;return}}}
+ if(RU(emp(me.id)||me).punchMode!=='both'){note='No internet connection. Your company allows online punching only, so this punch was not saved. Please connect to the internet and punch again.';return}
  const q=qLoad();
  if(kind==='in'){const d=Object.assign({},rec,{offlineIn:true});q.push({t:'in',id:id,date:t,data:d,at:now});rows.attendance[id]=Object.assign({},d)}
  else{const p=Object.assign({},patch,{offlineOut:true});q.push({t:'out',id:id,patch:p,at:now});rows.attendance[id]=Object.assign({},rows.attendance[id]||{},p)}
  qSave(q);push('attendance');offSave('');note='No internet: your punch '+(kind==='in'?'in':'out')+' was saved on this device and will sync automatically.'}
 function syncBanner(){if(!me||offlineMode)return '';const q=qLoad(),bad=q.filter(x=>x.err),wait=q.length-bad.length;let h='';
- if(navigator.onLine===false)h+='<div class="err">You are offline. Punches are saved on this device and will sync automatically.</div>';
+ if(navigator.onLine===false)h+='<div class="err">'+(RU(emp(me.id)||me).punchMode==='both'?'You are offline. Punches are saved on this device and will sync automatically.':'You are offline. Your company allows online punching only, so please connect to the internet to punch in or out.')+'</div>';
  if(wait)h+='<div class="p" style="font-size:13px;font-weight:600;margin:6px 0">'+wait+' punch'+(wait>1?'es':'')+' saved on this device, waiting to sync.</div>';
  if(bad.length)h+='<div class="err">'+bad.length+' offline punch'+(bad.length>1?'es were':' was')+' not accepted by the server: '+esc(bad[0].err)+'. Please tell your Admin. <button class="s" data-a="dropFailed">Dismiss</button></div>';return h}
 function queueCard(){const q=qLoad();return '<div class="card"><h2>Saved on this device ('+q.length+')</h2>'+tbl(['Punch','Time','Status'],q.map(it=>'<tr><td>'+(it.t==='in'?'Punch in':'Punch out')+'</td><td>'+esc(new Date(it.at).toLocaleString('en-IN'))+'</td><td>'+(it.err?'<span class="rj">Not accepted: '+esc(it.err)+'</span>':'<span class="p">Waiting to sync</span>')+'</td></tr>'))+'</div>'}
@@ -442,7 +445,7 @@ def main():
     rep("""fld('Company name','ec_n','text','value="'+esc(ed.company||'')+'"')+'</div>'""",
         """fld('Company name','ec_n','text','value="'+esc(ed.company||'')+'"')+fld('Max active employees (blank = no limit)','ec_m','number','min="0" step="1" value="'+(ed.maxEmployees==null?'':ed.maxEmployees)+'"')+'</div>'""")
     rep("tbl(['ID','Company','Admin','Status',''],ad.map(x=>'<tr><td>'+esc(x.id)+'</td><td>'+esc(x.company||'')+'</td><td>'+esc(x.name)+'</td>",
-        "tbl(['ID','Company','Admin','Employee limit','Status',''],ad.map(x=>'<tr><td>'+esc(x.id)+'</td><td>'+esc(x.company||'')+'</td><td>'+esc(x.name)+'</td><td>'+(x.maxEmployees==null?'No limit':x.maxEmployees)+'</td>")
+        "tbl(['ID','Company','Admin','Employee limit','Punching','Status',''],ad.map(x=>'<tr><td>'+esc(x.id)+'</td><td>'+esc(x.company||'')+'</td><td>'+esc(x.name)+'</td><td>'+(x.maxEmployees==null?'No limit':x.maxEmployees)+'</td><td>'+(x.rules&&x.rules.punchMode==='both'?'Online + offline':'Online only')+'</td>")
     rep("rulesSummary(me)+'</p></div>",
         "rulesSummary(me)+'</p><p class=\"mut\"><b>Employee limit:</b> '+limitTxt()+'</p></div>")
     rep("try{await db.collection('employees').doc(d.i).update({active:x.active===false})}catch(e){note=e.message}},",
@@ -452,6 +455,12 @@ def main():
     # ---- profile / documents: do not wipe a half-filled form ----
     rep("if(!f&&/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)){dirty=1;return}",
         "if(!f&&(/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)||formBusy())){dirty=1;return}")
+    # ---- punch access (online only / online + offline), set by the Super Admin ----
+    rep("wfh:true,locReq:true};", "wfh:true,locReq:true,punchMode:'online'};")
+    rep("""chk('Location required to punch',p+'locReq',R.locReq)+'</div>'}""",
+        """chk('Location required to punch',p+'locReq',R.locReq)+'</div><div class="row" style="margin-top:10px"><div><label for="'+p+'pm">Punch in / punch out access</label><select id="'+p+'pm"><option value="online"'+(R.punchMode==='both'?'':' selected')+'>Online only</option><option value="both"'+(R.punchMode==='both'?' selected':'')+'>Online and offline</option></select></div></div>'}""")
+    rep("R.locReq=$(p+'locReq').checked;return R}", "R.locReq=$(p+'locReq').checked;R.punchMode=$(p+'pm').value==='both'?'both':'online';return R}")
+    rep("""'. Location '+(R.locReq?'required':'optional')+'.'}""", """'. Location '+(R.locReq?'required':'optional')+'. Punching: '+(R.punchMode==='both'?'online and offline':'online only')+'.'}""")
     # ---- offline punching ----
     rep("<meta charset=\"utf-8\">", "<meta charset=\"utf-8\">\n<link rel=\"manifest\" href=\"/manifest.webmanifest\">\n<meta name=\"theme-color\" content=\"#6366f1\">\n<script>if('serviceWorker' in navigator)addEventListener('load',function(){navigator.serviceWorker.register('/sw.js').catch(function(){})})</script>")
     rep("+(note?'<div class=\"err\">'+esc(note)+'</div>':'')+({day:vDay", "+syncBanner()+(note?'<div class=\"err\">'+esc(note)+'</div>':'')+({day:vDay")
