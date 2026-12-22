@@ -4,15 +4,15 @@ Converts the OpsSaathi HRMS page from the Claude-artifact database to Supabase.
 Your logos and all other code are kept untouched."""
 import sys
 
-CDN = '<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>\n<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>\n<script>\nconst LOGO='
+CDN = '<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>\n<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>\n<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>\n<script>\nconst LOGO='
 
 NEW_INIT = r"""const SB_URL='https://yqxoqyexjgfesttjqjbo.supabase.co',SB_KEY='sb_publishable_Wi8UMz2YMBszf2CxYizRBQ_E9S5jugY';
 const sb=supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true}});
 const emailOf=i=>i.toLowerCase()+'@opssaathi.example.com',PW=p=>'ops-'+p;
-const COLS=['employees','attendance','leaves','holidays','salary','payroll','profile'],KEY={employees:'e',attendance:'a',leaves:'l',holidays:'h',salary:'s',payroll:'p',profile:'f'};
-let SAL=[],PAY=[],PROF=[];
-const SET={employees:x=>E=x,attendance:x=>A=x,leaves:x=>Lv=x,holidays:x=>H=x,salary:x=>SAL=x,payroll:x=>PAY=x,profile:x=>PROF=x};
-let rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{},profile:{}},authed=false,authReady=false,showSetup=false,chan=null;
+const COLS=['employees','attendance','leaves','holidays','salary','payroll','profile','letters'],KEY={employees:'e',attendance:'a',leaves:'l',holidays:'h',salary:'s',payroll:'p',profile:'f',letters:'t'};
+let SAL=[],PAY=[],PROF=[],LET=[];
+const SET={employees:x=>E=x,attendance:x=>A=x,leaves:x=>Lv=x,holidays:x=>H=x,salary:x=>SAL=x,payroll:x=>PAY=x,profile:x=>PROF=x,letters:x=>LET=x};
+let rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{},profile:{},letters:{}},authed=false,authReady=false,showSetup=false,chan=null;
 const push=n=>{SET[n](Object.keys(rows[n]).map(id=>Object.assign({id},rows[n][id])));ld[KEY[n]]=1};
 async function loadAll(){for(const n of COLS){let from=0;const o={};for(;;){const r=await sb.from('hrms_docs').select('id,data').eq('coll',n).range(from,from+999);if(r.error)throw new Error(r.error.message);r.data.forEach(x=>o[x.id]=x.data);if(r.data.length<1000)break;from+=1000}rows[n]=o;push(n)}}
 function listen(){if(chan)return;chan=sb.channel('hrms').on('postgres_changes',{event:'*',schema:'public',table:'hrms_docs'},p=>{const r=p.eventType==='DELETE'?p.old:p.new;if(!r||!rows[r.coll])return;if(p.eventType==='DELETE')delete rows[r.coll][r.id];else rows[r.coll][r.id]=r.data;push(r.coll);render()}).subscribe()}
@@ -34,7 +34,7 @@ async function start(id){offlineMode=false;me={id};authed=true;ld={e:0,a:0,l:0,h
  try{await loadAll();applyQueueOverlay();listen();await offSave('');await syncPunches();await autoPayroll()}
  catch(e){if(isNet(e)&&offLoad(id)&&enterOffline(id,'')){note='No internet connection. You can still punch in and out; your punches will sync automatically.';render(1);return}
   note='Database error: '+(e.message||e);COLS.forEach(n=>ld[KEY[n]]=1)}render(1)}
-async function doLogout(){offlineMode=false;offlinePin='';me=null;authed=false;if(chan){try{sb.removeChannel(chan)}catch(e){}chan=null}try{await sb.auth.signOut()}catch(e){}rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{},profile:{}};E=[];A=[];Lv=[];H=[];SAL=[];PAY=[];PROF=[];ld={e:0,a:0,l:0,h:0}}
+async function doLogout(){offlineMode=false;offlinePin='';me=null;authed=false;if(chan){try{sb.removeChannel(chan)}catch(e){}chan=null}try{await sb.auth.signOut()}catch(e){}rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{},profile:{},letters:{}};E=[];A=[];Lv=[];H=[];SAL=[];PAY=[];PROF=[];LET=[];ld={e:0,a:0,l:0,h:0}}
 const pinCard=()=>'<div class="card"><h2>Change my PIN</h2><div class="row">'+fld('New PIN (min 4)','cp_p','password')+'<div><button data-a="changePin">Change</button></div></div><div class="err" id="cp_m"></div></div>';
 (async()=>{
   $('root').addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.disabled)act[b.dataset.a](b.dataset)});
@@ -328,7 +328,7 @@ async function offSave(pin){try{const x=emp(me.id);if(!x||x.role==='superadmin')
  localStorage.setItem(offKey(x.id),JSON.stringify(o))}catch(e){}}
 function applyQueueOverlay(){if(!me)return;let ch=false;qLoad().forEach(it=>{if(it.t==='in'){if(!rows.attendance[it.id]){rows.attendance[it.id]=Object.assign({},it.data);ch=true}}else{const r=rows.attendance[it.id];if(r&&!r.out){rows.attendance[it.id]=Object.assign({},r,it.patch);ch=true}}});if(ch)push('attendance')}
 function enterOffline(id,pin){const o=offLoad(id);if(!o||!o.me||!offAllowed(o))return false;
- rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{},profile:{}};E=[];A=[];Lv=[];H=[];SAL=[];PAY=[];PROF=[];
+ rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{},profile:{},letters:{}};E=[];A=[];Lv=[];H=[];SAL=[];PAY=[];PROF=[];LET=[];
  const t=ymd(new Date());if(o.today&&o.today.date===t)rows.attendance[id+'_'+t]=o.today.rec;
  E=[o.adm,o.me].filter((x,i,a)=>x&&a.findIndex(y=>y.id===x.id)===i);me=o.me;offlineMode=true;offlinePin=pin||'';authed=true;ld={e:1,a:1,l:1,h:1,s:1,p:1,f:1};applyQueueOverlay();push('attendance');return true}
 async function offlineLogin(i,p){const o=offLoad(i);if(!o||!o.hash)return er('No saved login for this ID on this device. Offline login only works if your company has offline punching enabled and you have logged in on this device before, while online.');
@@ -380,6 +380,70 @@ addEventListener('offline',()=>render());
 setInterval(()=>{if(offlineMode)tryReconnect();else if(authed)syncPunches()},15000);
 """
 
+LET_JS = r"""const LTYPES=[['offer','Offer letter'],['appointment','Appointment letter'],['confirmation','Confirmation letter'],['relieving','Relieving letter']],DOCXT='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const ltName=t=>(LTYPES.find(x=>x[0]===t)||[t,t])[1];
+const LPH=['name','emp_id','designation','department','branch','company','joining_date','letter_date','effective_date','last_working_date','ctc','ctc_words','manager'];
+const tplOf=t=>LET.find(x=>x.kind==='tpl'&&x.type===t&&x.co===me.id);
+const xmlEsc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+async function fillDocx(blob,vars){
+ const z=await JSZip.loadAsync(blob),miss={},names=Object.keys(z.files).filter(n=>/^word\/(document|header\d*|footer\d*)\.xml$/.test(n));
+ if(!names.length)throw new Error('This is not a valid Word (.docx) file.');
+ for(const n of names){let x=await z.file(n).async('string');
+  x=x.replace(/<w:p[ >][\s\S]*?<\/w:p>/g,para=>{
+   const ts=para.match(/<w:t(?:\s[^>]*)?>[\s\S]*?<\/w:t>/g)||[],txt=ts.map(t=>t.replace(/^<w:t(?:\s[^>]*)?>/,'').replace(/<\/w:t>$/,'')).join('');
+   if(txt.indexOf('{{')<0)return para;
+   const out=txt.replace(/\{\{\s*([A-Za-z_]+)\s*\}\}/g,(m,k)=>{k=k.toLowerCase();if(Object.prototype.hasOwnProperty.call(vars,k))return xmlEsc(vars[k]);miss[k]=1;return m});
+   let first=true;
+   return para.replace(/<w:t(?:\s[^>]*)?>[\s\S]*?<\/w:t>/g,()=>{if(first){first=false;return '<w:t xml:space="preserve">'+out+'</w:t>'}return '<w:t></w:t>'})});
+  z.file(n,x)}
+ return {blob:await z.generateAsync({type:'blob',mimeType:DOCXT,compression:'DEFLATE'}),missing:Object.keys(miss)}}
+function letterVars(e,o){const S=SAL.find(s=>s.empId===e.id),A=adm(e)||{};
+ return {name:e.name,emp_id:e.id,designation:o.desig||'',department:e.dept||'',branch:e.branch||'',company:A.company||'',joining_date:fd(e.joined||e.created||''),letter_date:fd(o.date),effective_date:fd(o.eff),last_working_date:fd(o.eff),ctc:S?mny(S.ctc):'',ctc_words:S?inWords(S.ctc):'',manager:e.managerId?nm(e.managerId):''}}
+const letStatus=l=>l.status==='Released'?'<span class="ap">Released</span>':'<span class="p">Waiting for approval</span>';
+function vMyLet(){const mine=LET.filter(l=>l.kind==='letter'&&l.empId===me.id&&l.status==='Released').sort((a,b)=>String(b.releasedAt||'').localeCompare(String(a.releasedAt||'')));
+ return '<div class="card"><h2>My letters</h2><p class="mut">Letters approved and released by your Admin (offer, appointment, confirmation and relieving) appear here for download.</p>'+tbl(['Letter','Letter date','Released on',''],mine.map(l=>'<tr><td>'+esc(ltName(l.type))+'</td><td>'+esc(fd(l.letterDate))+'</td><td>'+esc(l.releasedAt?new Date(l.releasedAt).toLocaleDateString('en-IN'):'')+'</td><td><button data-a="dlLetter" data-i="'+esc(l.id)+'">Download</button></td></tr>'))+'</div>'}
+function vLetAdmin(){const emps=CE().filter(x=>x.role==='employee'||x.role==='manager'),ls=LET.filter(l=>l.kind==='letter'&&l.co===me.id).sort((a,b)=>String(b.created||'').localeCompare(String(a.created||'')));
+ const tr=LTYPES.map(t=>{const tp=tplOf(t[0]);return '<tr><td><b>'+t[1]+'</b></td><td>'+(tp?esc(tp.name||'file')+' <span class="mut">('+esc(new Date(tp.at).toLocaleDateString('en-IN'))+')</span>':'<span class="p">Not uploaded</span>')+'</td><td><input id="tp_'+t[0]+'" type="file" accept=".docx" style="min-width:200px"></td><td><button data-a="saveTpl" data-t="'+t[0]+'">'+(tp?'Replace':'Upload')+'</button></td></tr>'}).join('');
+ return '<div class="card"><h2>Letter templates</h2><p class="mut">Upload one Word (.docx) template for each letter. Write these placeholders where the details should appear: '+LPH.map(k=>'<code>{{'+k+'}}</code>').join(' ')+'. Type each placeholder in one go without changing its formatting inside the braces. Formatting of other text, headers, footers, logos and tables is kept.</p>'+tbl(['Letter','Current template','Choose file',''],[tr])+'<div class="err" id="er8"></div></div>'
+ +'<div class="card"><h2>Prepare a letter</h2><p class="mut">Prepare the letter, download it and check it, then approve it. The employee can download it only after you approve. Release a relieving letter before you deactivate the employee ID, because an inactive ID cannot log in.</p><div class="row"><div><label for="lt_e">Employee</label><select id="lt_e">'+emps.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+' ('+esc(x.id)+')'+(x.active===false?' - inactive':'')+'</option>').join('')+'</select></div><div><label for="lt_t">Letter</label><select id="lt_t">'+LTYPES.map(t=>'<option value="'+t[0]+'">'+t[1]+'</option>').join('')+'</select></div>'+fld('Designation','lt_d','text')+fld('Letter date','lt_dt','date','value="'+ymd(new Date())+'"')+fld('Effective date / last working day','lt_ef','date')+'<div><button data-a="genLetter">Prepare letter</button></div></div><div class="err" id="er9"></div></div>'
+ +'<div class="card"><h2>Letters ('+ls.length+')</h2>'+tbl(['Employee','Letter','Letter date','Effective','Status','Action'],ls.map(l=>'<tr><td>'+esc(nm(l.empId))+' ('+esc(l.empId)+')</td><td>'+esc(ltName(l.type))+'</td><td>'+esc(fd(l.letterDate))+'</td><td>'+esc(fd(l.effDate))+'</td><td>'+letStatus(l)+'</td><td><button class="s" data-a="dlLetter" data-i="'+esc(l.id)+'">Download</button> '+(l.status==='Released'?'<button class="s" data-a="letAct" data-i="'+esc(l.id)+'" data-s="Draft">Withdraw</button>':'<button class="g" data-a="letAct" data-i="'+esc(l.id)+'" data-s="Released">Approve and release</button>')+' <button class="r" data-a="letAct" data-i="'+esc(l.id)+'" data-s="Delete">Delete</button></td></tr>'))+'</div>'}
+const vLet=()=>me.role==='admin'?vLetAdmin():vMyLet();
+"""
+
+LET_ACTS = r""" async saveTpl(d){if(me.role!=='admin')return;const m=$('er8'),el=$('tp_'+d.t),f=el&&el.files&&el.files[0];
+  if(!f){m.textContent='Choose a Word (.docx) file first.';return}
+  if(!/\.docx$/i.test(f.name)){m.textContent='Only Word (.docx) templates are supported. Save your file as .docx.';return}
+  if(f.size>3*1024*1024){m.textContent='The template is larger than 3 MB.';return}
+  m.textContent='Checking and uploading...';
+  try{const z=await JSZip.loadAsync(f);if(!z.file('word/document.xml'))throw new Error('This does not look like a valid .docx file.');
+   const path=me.id+'/'+me.id+'/tpl_'+d.t+'.docx',u=await sb.storage.from('hrms-docs').upload(path,f,{upsert:true,contentType:DOCXT});
+   if(u.error)throw new Error('Upload failed: '+u.error.message);
+   await db.collection('letters').doc('T_'+me.id+'_'+d.t).set({kind:'tpl',co:me.id,type:d.t,path:path,name:f.name,size:f.size,at:new Date().toISOString(),by:me.id});
+   note=ltName(d.t)+' template saved.';render(1)}catch(e){m.textContent=e.message}},
+ async genLetter(){if(me.role!=='admin')return;const m=$('er9'),i=$('lt_e').value,t=$('lt_t').value,x=emp(i),tp=tplOf(t);
+  if(!x||x.role==='admin'||x.role==='superadmin'||coOf(x)!==me.id){m.textContent='Choose an employee.';return}
+  if(!tp){m.textContent='Upload the '+ltName(t)+' template first.';return}
+  const o={desig:$('lt_d').value.trim(),date:$('lt_dt').value,eff:$('lt_ef').value};
+  if(!o.date){m.textContent='Letter date is required.';return}
+  if(!o.eff){m.textContent=(t==='relieving'?'Last working day':'Effective date')+' is required.';return}
+  m.textContent='Preparing letter...';
+  try{const dl=await sb.storage.from('hrms-docs').download(tp.path);if(dl.error)throw new Error('Could not read the template: '+dl.error.message);
+   const r=await fillDocx(dl.data,letterVars(x,o)),ts=Date.now(),id=x.id+'_'+t+'_'+ts,path=me.id+'/'+x.id+'/letters/'+t+'_'+ts+'.docx';
+   const u=await sb.storage.from('hrms-docs').upload(path,r.blob,{contentType:DOCXT});if(u.error)throw new Error('Upload failed: '+u.error.message);
+   await db.collection('letters').doc(id).set({kind:'letter',empId:x.id,co:me.id,type:t,status:'Draft',path:path,designation:o.desig,letterDate:o.date,effDate:o.eff,created:new Date().toISOString(),by:me.id});
+   note=ltName(t)+' prepared for '+x.name+'. Download and check it, then approve it to release it.'+(r.missing.length?' Warning: these placeholders are not recognised and were left as they are: '+r.missing.map(k=>'{{'+k+'}}').join(', ')+'.':'');render(1)}catch(e){m.textContent=e.message}},
+ async letAct(d){if(me.role!=='admin')return;const l=LET.find(y=>y.id===d.i&&y.kind==='letter'&&y.co===me.id);if(!l)return;
+  try{if(d.s==='Released'){if(!confirm('Release this '+ltName(l.type)+' to '+nm(l.empId)+'? They will be able to download it.'))return;
+    await db.collection('letters').doc(l.id).update({status:'Released',releasedAt:new Date().toISOString(),releasedBy:me.id});note=ltName(l.type)+' released to '+nm(l.empId)+'.';render(1)}
+   else if(d.s==='Draft'){await db.collection('letters').doc(l.id).update({status:'Draft',releasedAt:'',releasedBy:''});note='Letter withdrawn. '+nm(l.empId)+' can no longer download it.';render(1)}
+   else if(d.s==='Delete'){if(!confirm('Delete this letter permanently?'))return;try{await sb.storage.from('hrms-docs').remove([l.path])}catch(e){}await db.collection('letters').doc(l.id).delete();note='Letter deleted.';render(1)}}
+  catch(e){note=e.message;render(1)}},
+ async dlLetter(d){const l=LET.find(y=>y.id===d.i&&y.kind==='letter');if(!l)return;if(me.role!=='admin'&&(l.empId!==me.id||l.status!=='Released'))return;
+  const r=await sb.storage.from('hrms-docs').createSignedUrl(l.path,120,{download:ltName(l.type)+' - '+nm(l.empId)+'.docx'});
+  if(r.error||!r.data){note='Could not download the letter: '+(r.error?r.error.message:'not found');render(1);return}
+  window.location.href=r.data.signedUrl},
+"""
+
 SW_JS = r"""const V='hrms-__V__';
 const CORE=['/','/manifest.webmanifest','/icon.png'];
 const EXT=['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js','https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js'];
@@ -419,10 +483,10 @@ def main():
         s = s[:i] + new + s[j:]
 
     rep('<script>\nconst LOGO=', CDN)
-    cut("(async()=>{\n  try{db=await claude.use('db')}", 'function render(f){', NEW_INIT + PAY_JS + PROF_JS + OFFLINE_JS)
+    cut("(async()=>{\n  try{db=await claude.use('db')}", 'function render(f){', NEW_INIT + PAY_JS + PROF_JS + OFFLINE_JS + LET_JS)
     cut('  if(!(ld.e&&ld.a&&ld.l&&ld.h)){R.innerHTML=', '  const SA=me.role===', NEW_GATE)
     rep("hol:vHol}[tab])();", "hol:vHol}[tab])()+pinCard();")
-    cut(' async setup(){', " tab(d){tab=d.t", NEW_ACTS)
+    cut(' async setup(){', " tab(d){tab=d.t", NEW_ACTS + LET_ACTS)
     # setup + login screens
     rep("fld('PIN (min 4 digits)','sp','password')+'</div><p><button data-a=\"setup\">Create Super Admin</button></p>",
         "fld('PIN (min 4 digits)','sp','password')+fld('Setup key','sk','password')+'</div><p><button data-a=\"setup\">Create Super Admin</button> <button class=\"s\" data-a=\"hideSetup\">Back</button></p>")
@@ -477,8 +541,8 @@ def main():
     rep("appr:vAppr,", "appr:vApprAll,")
     # ---- payroll, salary structure and payslips ----
     rep("if(me.role==='admin')T.push(['emps','Employees'],['rep','Reports']);",
-        "if(me.role==='admin')T.push(['emps','Employees'],['pay','Payroll'],['rep','Reports']);\n  if(!SA&&me.role!=='admin')T.push(['slip','Payslips'],['prof','My Profile']);")
-    rep("sa:vSA,hol:vHol}", "sa:vSA,hol:vHol,pay:vPay,slip:vSlip,prof:vMyProf}")
+        "if(me.role==='admin')T.push(['emps','Employees'],['pay','Payroll'],['letters','Letters'],['rep','Reports']);\n  if(!SA&&me.role!=='admin')T.push(['slip','Payslips'],['letters','My Letters'],['prof','My Profile']);")
+    rep("sa:vSA,hol:vHol}", "sa:vSA,hol:vHol,pay:vPay,slip:vSlip,prof:vMyProf,letters:vLet}")
     rep("</select></div></div><p><button data-a=\"addEmp\">Create</button></p>",
         "</select></div></div>'+salForm('ns_',null)+profForm('npf_',null)+'<p><button data-a=\"addEmp\">Create</button></p>")
     # ---- admin can edit employee details ----
