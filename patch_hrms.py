@@ -422,30 +422,37 @@ setInterval(()=>{if(offlineMode)tryReconnect();else if(authed)syncPunches()},150
 
 LET_JS = r"""const LTYPES=[['offer','Offer letter'],['appointment','Appointment letter'],['confirmation','Confirmation letter'],['relieving','Relieving letter']],DOCXT='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const ltName=t=>(LTYPES.find(x=>x[0]===t)||[t,t])[1];
-const LPH=['name','emp_id','designation','department','branch','company','joining_date','letter_date','effective_date','last_working_date','ctc','ctc_words','manager'];
+const LPH=['name','emp_id','designation','department','branch','company','joining_date','letter_date','effective_date','last_working_date','ctc','ctc_words','manager','signature','signatory_name','signatory_designation','approval_date'];
 const tplOf=t=>LET.find(x=>x.kind==='tpl'&&x.type===t&&x.co===me.id);
 const xmlEsc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-async function fillDocx(blob,vars){
- const z=await JSZip.loadAsync(blob),miss={},names=Object.keys(z.files).filter(n=>/^word\/(document|header\d*|footer\d*)\.xml$/.test(n));
+const sigXml=g=>'<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="'+g.cx+'" cy="'+g.cy+'"/><wp:docPr id="9001" name="Signature"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="0" name="signature.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdSig1" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+g.cx+'" cy="'+g.cy+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>';
+async function fillDocx(blob,vars,sig){
+ const z=await JSZip.loadAsync(blob),miss={},names=Object.keys(z.files).filter(n=>/^word\/(document|header\d*|footer\d*)\.xml$/.test(n));let usedSig=false;
  if(!names.length)throw new Error('This is not a valid Word (.docx) file.');
- for(const n of names){let x=await z.file(n).async('string');
+ for(const n of names){const isDoc=n==='word/document.xml';let x=await z.file(n).async('string');
   x=x.replace(/<w:p[ >][\s\S]*?<\/w:p>/g,para=>{
    const ts=para.match(/<w:t(?:\s[^>]*)?>[\s\S]*?<\/w:t>/g)||[],txt=ts.map(t=>t.replace(/^<w:t(?:\s[^>]*)?>/,'').replace(/<\/w:t>$/,'')).join('');
    if(txt.indexOf('{{')<0)return para;
-   const out=txt.replace(/\{\{\s*([A-Za-z_]+)\s*\}\}/g,(m,k)=>{k=k.toLowerCase();if(Object.prototype.hasOwnProperty.call(vars,k))return xmlEsc(vars[k]);miss[k]=1;return m});
-   let first=true;
-   return para.replace(/<w:t(?:\s[^>]*)?>[\s\S]*?<\/w:t>/g,()=>{if(first){first=false;return '<w:t xml:space="preserve">'+out+'</w:t>'}return '<w:t></w:t>'})});
+   const o0=txt.replace(/\{\{\s*([A-Za-z_]+)\s*\}\}/g,(m,k)=>{k=k.toLowerCase();if(k==='signature'&&sig&&isDoc){usedSig=true;return '\u0001'}if(Object.prototype.hasOwnProperty.call(vars,k))return xmlEsc(vars[k]);miss[k]=1;return m}),
+    out=o0.indexOf('\u0001')<0?o0:o0.split('\u0001').join('</w:t></w:r><w:r>'+sigXml(sig)+'</w:r><w:r><w:t xml:space="preserve">');
+   let first=true;const pp=o0.indexOf('\u0001')<0?para:para.replace(/\sw:line(Rule)?="[^"]*"/g,'');
+   return pp.replace(/<w:t(?:\s[^>]*)?>[\s\S]*?<\/w:t>/g,()=>{if(first){first=false;return '<w:t xml:space="preserve">'+out+'</w:t>'}return '<w:t></w:t>'})});
   z.file(n,x)}
+ if(usedSig){z.file('word/media/signature_approver.png',sig.bytes);
+  const rf=z.file('word/_rels/document.xml.rels');if(rf){let rl=await rf.async('string');rl=rl.replace('</Relationships>','<Relationship Id="rIdSig1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/signature_approver.png"/></Relationships>');z.file('word/_rels/document.xml.rels',rl)}
+  let ct=await z.file('[Content_Types].xml').async('string');if(!/Extension="png"/i.test(ct))ct=ct.replace(/<Types[^>]*>/,m=>m+'<Default Extension="png" ContentType="image/png"/>');z.file('[Content_Types].xml',ct)}
  return {blob:await z.generateAsync({type:'blob',mimeType:DOCXT,compression:'DEFLATE'}),missing:Object.keys(miss)}}
+const signOf=()=>LET.find(x=>x.kind==='sign'&&x.co===me.id);
 function letterVars(e,o){const S=SAL.find(s=>s.empId===e.id),A=adm(e)||{};
- return {name:e.name,emp_id:e.id,designation:o.desig||'',department:e.dept||'',branch:e.branch||'',company:A.company||'',joining_date:fd(e.joined||e.created||''),letter_date:fd(o.date),effective_date:fd(o.eff),last_working_date:fd(o.eff),ctc:S?mny(S.ctc):'',ctc_words:S?inWords(S.ctc):'',manager:e.managerId?nm(e.managerId):''}}
+ return {name:e.name,emp_id:e.id,designation:o.desig||'',department:e.dept||'',branch:e.branch||'',company:A.company||'',joining_date:fd(e.joined||e.created||''),letter_date:fd(o.date),effective_date:fd(o.eff),last_working_date:fd(o.eff),ctc:S?mny(S.ctc):'',ctc_words:S?inWords(S.ctc):'',manager:e.managerId?nm(e.managerId):'',signature:'',signatory_name:o.sname||'',signatory_designation:o.sdesig||'',approval_date:o.adate?fd(o.adate):''}}
 const letStatus=l=>l.status==='Released'?'<span class="ap">Released</span>':'<span class="p">Waiting for approval</span>';
 function vMyLet(){const mine=LET.filter(l=>l.kind==='letter'&&l.empId===me.id&&l.status==='Released').sort((a,b)=>String(b.releasedAt||'').localeCompare(String(a.releasedAt||'')));
  return '<div class="card"><h2>My letters</h2><p class="mut">Letters approved and released by your Admin (offer, appointment, confirmation and relieving) appear here for download.</p>'+tbl(['Letter','Letter date','Released on',''],mine.map(l=>'<tr><td>'+esc(ltName(l.type))+'</td><td>'+esc(fd(l.letterDate))+'</td><td>'+esc(l.releasedAt?new Date(l.releasedAt).toLocaleDateString('en-IN'):'')+'</td><td><button data-a="dlLetter" data-i="'+esc(l.id)+'">Download</button></td></tr>'))+'</div>'}
+function signCard(){const sg=signOf();return '<div class="card"><h2>Approver signature</h2><p class="mut">When you approve and release a letter, this signature, name and designation are placed in the letter wherever the template has <code>{{signature}}</code>, <code>{{signatory_name}}</code> and <code>{{signatory_designation}}</code>. A PNG image with a transparent background looks best.</p><div class="row">'+fld('Approver name','sg_n','text','value="'+esc(sg?sg.name:me.name)+'"')+fld('Designation','sg_d','text','value="'+esc(sg?sg.desig||'':'')+'"')+'<div><label for="sg_f">Signature image'+(sg&&sg.path?' (uploaded; choose a file to replace it)':'')+'</label><input id="sg_f" type="file" accept="image/png,image/jpeg"></div><div><button data-a="saveSign">Save signature</button></div></div><div class="err" id="er11"></div></div>'}
 function vLetAdmin(){const emps=CE().filter(x=>x.role==='employee'||x.role==='manager'),ls=LET.filter(l=>l.kind==='letter'&&l.co===me.id).sort((a,b)=>String(b.created||'').localeCompare(String(a.created||'')));
  const tr=LTYPES.map(t=>{const tp=tplOf(t[0]);return '<tr><td><b>'+t[1]+'</b></td><td>'+(tp?esc(tp.name||'file')+' <span class="mut">('+esc(new Date(tp.at).toLocaleDateString('en-IN'))+')</span>':'<span class="p">Not uploaded</span>')+'</td><td><input id="tp_'+t[0]+'" type="file" accept=".docx" style="min-width:200px"></td><td><button data-a="saveTpl" data-t="'+t[0]+'">'+(tp?'Replace':'Upload')+'</button></td></tr>'}).join('');
  return '<div class="card"><h2>Letter templates</h2><p class="mut">Upload one Word (.docx) template for each letter. Write these placeholders where the details should appear: '+LPH.map(k=>'<code>{{'+k+'}}</code>').join(' ')+'. Type each placeholder in one go without changing its formatting inside the braces. Formatting of other text, headers, footers, logos and tables is kept.</p>'+tbl(['Letter','Current template','Choose file',''],[tr])+'<div class="err" id="er8"></div></div>'
- +'<div class="card"><h2>Prepare a letter</h2><p class="mut">Prepare the letter, download it and check it, then approve it. The employee can download it only after you approve. Release a relieving letter before you deactivate the employee ID, because an inactive ID cannot log in.</p><div class="row"><div><label for="lt_e">Employee</label><select id="lt_e">'+emps.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+' ('+esc(x.id)+')'+(x.active===false?' - inactive':'')+'</option>').join('')+'</select></div><div><label for="lt_t">Letter</label><select id="lt_t">'+LTYPES.map(t=>'<option value="'+t[0]+'">'+t[1]+'</option>').join('')+'</select></div>'+fld('Designation','lt_d','text')+fld('Letter date','lt_dt','date','value="'+ymd(new Date())+'"')+fld('Effective date / last working day','lt_ef','date')+'<div><button data-a="genLetter">Prepare letter</button></div></div><div class="err" id="er9"></div></div>'
+ +signCard()+'<div class="card"><h2>Prepare a letter</h2><p class="mut">Prepare the letter, download it and check it, then approve it. The employee can download it only after you approve. Release a relieving letter before you deactivate the employee ID, because an inactive ID cannot log in.</p><div class="row"><div><label for="lt_e">Employee</label><select id="lt_e">'+emps.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+' ('+esc(x.id)+')'+(x.active===false?' - inactive':'')+'</option>').join('')+'</select></div><div><label for="lt_t">Letter</label><select id="lt_t">'+LTYPES.map(t=>'<option value="'+t[0]+'">'+t[1]+'</option>').join('')+'</select></div>'+fld('Designation','lt_d','text')+fld('Letter date','lt_dt','date','value="'+ymd(new Date())+'"')+fld('Effective date / last working day','lt_ef','date')+'<div><button data-a="genLetter">Prepare letter</button></div></div><div class="err" id="er9"></div></div>'
  +'<div class="card"><h2>Letters ('+ls.length+')</h2>'+tbl(['Employee','Letter','Letter date','Effective','Status','Action'],ls.map(l=>'<tr><td>'+esc(nm(l.empId))+' ('+esc(l.empId)+')</td><td>'+esc(ltName(l.type))+'</td><td>'+esc(fd(l.letterDate))+'</td><td>'+esc(fd(l.effDate))+'</td><td>'+letStatus(l)+'</td><td><button class="s" data-a="dlLetter" data-i="'+esc(l.id)+'">Download</button> '+(l.status==='Released'?'<button class="s" data-a="letAct" data-i="'+esc(l.id)+'" data-s="Draft">Withdraw</button>':'<button class="g" data-a="letAct" data-i="'+esc(l.id)+'" data-s="Released">Approve and release</button>')+' <button class="r" data-a="letAct" data-i="'+esc(l.id)+'" data-s="Delete">Delete</button></td></tr>'))+'</div>'}
 const vLet=()=>me.role==='admin'?vLetAdmin():vMyLet();
 """
@@ -494,13 +501,33 @@ LET_ACTS = r""" salCalc(d){const cf=getCfg(),p=d.p;if(!cf)return;const mc=parseF
   if(!o.eff){m.textContent=(t==='relieving'?'Last working day':'Effective date')+' is required.';return}
   m.textContent='Preparing letter...';
   try{const dl=await sb.storage.from('hrms-docs').download(tp.path);if(dl.error)throw new Error('Could not read the template: '+dl.error.message);
-   const r=await fillDocx(dl.data,letterVars(x,o)),ts=Date.now(),id=x.id+'_'+t+'_'+ts,path=me.id+'/'+x.id+'/letters/'+t+'_'+ts+'.docx';
+   const sg0=signOf(),r=await fillDocx(dl.data,letterVars(x,Object.assign({sname:sg0&&sg0.name,sdesig:sg0&&sg0.desig},o))),ts=Date.now(),id=x.id+'_'+t+'_'+ts,path=me.id+'/'+x.id+'/letters/'+t+'_'+ts+'.docx';
    const u=await sb.storage.from('hrms-docs').upload(path,r.blob,{contentType:DOCXT});if(u.error)throw new Error('Upload failed: '+u.error.message);
    await db.collection('letters').doc(id).set({kind:'letter',empId:x.id,co:me.id,type:t,status:'Draft',path:path,designation:o.desig,letterDate:o.date,effDate:o.eff,created:new Date().toISOString(),by:me.id});
-   note=ltName(t)+' prepared for '+x.name+'. Download and check it, then approve it to release it.'+(r.missing.length?' Warning: these placeholders are not recognised and were left as they are: '+r.missing.map(k=>'{{'+k+'}}').join(', ')+'.':'');render(1)}catch(e){m.textContent=e.message}},
+   note=ltName(t)+' prepared for '+x.name+'. Download and check it, then approve it. The signature is added when you approve.'+(r.missing.length?' Warning: these placeholders are not recognised and were left as they are: '+r.missing.map(k=>'{{'+k+'}}').join(', ')+'.':'');render(1)}catch(e){m.textContent=e.message}},
+ async saveSign(){if(me.role!=='admin')return;const m=$('er11'),n=$('sg_n').value.trim(),dg=$('sg_d').value.trim(),el=$('sg_f'),f=el&&el.files&&el.files[0],old=signOf();
+  if(!n){m.textContent='Enter the approver name.';return}
+  if(!f&&!(old&&old.path)){m.textContent='Choose a signature image (PNG or JPG).';return}
+  m.textContent='Saving...';
+  try{let path=old&&old.path,w=old&&old.w,h=old&&old.h;
+   if(f){if(!/^image\/(png|jpeg)$/.test(f.type))throw new Error('The signature must be a PNG or JPG image.');
+    let bmp;try{bmp=await createImageBitmap(f)}catch(e){throw new Error('Could not read this image.')}
+    const sc=Math.min(1,600/bmp.width,240/bmp.height),c=document.createElement('canvas');c.width=Math.max(1,Math.round(bmp.width*sc));c.height=Math.max(1,Math.round(bmp.height*sc));c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
+    const b=await new Promise(rs=>c.toBlob(rs,'image/png'));if(!b)throw new Error('Could not process the image.');w=c.width;h=c.height;path=me.id+'/'+me.id+'/signature.png';
+    const u=await sb.storage.from('hrms-docs').upload(path,b,{upsert:true,contentType:'image/png'});if(u.error)throw new Error('Upload failed: '+u.error.message)}
+   await db.collection('letters').doc('S_'+me.id).set({kind:'sign',co:me.id,name:n,desig:dg,path:path,w:w,h:h,at:new Date().toISOString(),by:me.id});
+   note='Approver signature saved.';render(1)}catch(e){m.textContent=e.message}},
  async letAct(d){if(me.role!=='admin')return;const l=LET.find(y=>y.id===d.i&&y.kind==='letter'&&y.co===me.id);if(!l)return;
   try{if(d.s==='Released'){if(!confirm('Release this '+ltName(l.type)+' to '+nm(l.empId)+'? They will be able to download it.'))return;
-    await db.collection('letters').doc(l.id).update({status:'Released',releasedAt:new Date().toISOString(),releasedBy:me.id});note=ltName(l.type)+' released to '+nm(l.empId)+'.';render(1)}
+    const sg=signOf(),tp=tplOf(l.type),x=emp(l.empId),oldPath=l.path;if(!tp||!x)throw new Error('The '+ltName(l.type)+' template or the employee was not found.');
+    if(!sg||!sg.path){if(!confirm('No approver signature has been uploaded, so the letter will be released without a signature image. Continue?'))return}
+    const dl=await sb.storage.from('hrms-docs').download(tp.path);if(dl.error)throw new Error('Could not read the template: '+dl.error.message);
+    let sig=null;if(sg&&sg.path){const im=await sb.storage.from('hrms-docs').download(sg.path);if(im.error)throw new Error('Could not read the signature: '+im.error.message);const sc=Math.min(180/sg.w,60/sg.h);sig={bytes:new Uint8Array(await im.data.arrayBuffer()),cx:Math.round(sg.w*sc*12700),cy:Math.round(sg.h*sc*12700)}}
+    const fr=await fillDocx(dl.data,letterVars(x,{desig:l.designation,date:l.letterDate,eff:l.effDate,sname:sg&&sg.name,sdesig:sg&&sg.desig,adate:ymd(new Date())}),sig),path=me.id+'/'+x.id+'/letters/'+l.type+'_'+Date.now()+'_signed.docx';
+    const up=await sb.storage.from('hrms-docs').upload(path,fr.blob,{contentType:DOCXT});if(up.error)throw new Error('Upload failed: '+up.error.message);
+    await db.collection('letters').doc(l.id).update({status:'Released',path:path,signed:!!sig,signedBy:sg?sg.name:'',releasedAt:new Date().toISOString(),releasedBy:me.id});
+    try{await sb.storage.from('hrms-docs').remove([oldPath])}catch(e){}
+    note=ltName(l.type)+' approved'+(sig?' with signature':'')+' and released to '+nm(l.empId)+'.';render(1)}
    else if(d.s==='Draft'){await db.collection('letters').doc(l.id).update({status:'Draft',releasedAt:'',releasedBy:''});note='Letter withdrawn. '+nm(l.empId)+' can no longer download it.';render(1)}
    else if(d.s==='Delete'){if(!confirm('Delete this letter permanently?'))return;try{await sb.storage.from('hrms-docs').remove([l.path])}catch(e){}await db.collection('letters').doc(l.id).delete();note='Letter deleted.';render(1)}}
   catch(e){note=e.message;render(1)}},
