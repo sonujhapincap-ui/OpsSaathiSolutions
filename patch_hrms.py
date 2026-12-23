@@ -4,7 +4,7 @@ Converts the OpsSaathi HRMS page from the Claude-artifact database to Supabase.
 Your logos and all other code are kept untouched."""
 import sys
 
-CDN = '<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>\n<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>\n<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>\n<script>\nconst LOGO='
+CDN = '<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>\n<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>\n<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>\n<script src="https://cdn.jsdelivr.net/npm/docx-preview@0.3.3/dist/docx-preview.min.js"></script>\n<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>\n<script>\nconst LOGO='
 
 NEW_INIT = r"""const SB_URL='https://yqxoqyexjgfesttjqjbo.supabase.co',SB_KEY='sb_publishable_Wi8UMz2YMBszf2CxYizRBQ_E9S5jugY';
 const sb=supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true}});
@@ -442,6 +442,26 @@ async function fillDocx(blob,vars,sig){
   const rf=z.file('word/_rels/document.xml.rels');if(rf){let rl=await rf.async('string');rl=rl.replace('</Relationships>','<Relationship Id="rIdSig1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/signature_approver.png"/></Relationships>');z.file('word/_rels/document.xml.rels',rl)}
   let ct=await z.file('[Content_Types].xml').async('string');if(!/Extension="png"/i.test(ct))ct=ct.replace(/<Types[^>]*>/,m=>m+'<Default Extension="png" ContentType="image/png"/>');z.file('[Content_Types].xml',ct)}
  return {blob:await z.generateAsync({type:'blob',mimeType:DOCXT,compression:'DEFLATE'}),missing:Object.keys(miss)}}
+async function docxToPdf(blob){
+ if(!(window.docx&&window.docx.renderAsync&&window.html2canvas&&window.jspdf&&window.jspdf.jsPDF))throw new Error('the PDF libraries did not load, check the internet connection and refresh');
+ const fr=document.createElement('iframe');fr.setAttribute('aria-hidden','true');fr.style.cssText='position:fixed;left:-12000px;top:0;width:900px;height:1200px;border:0';document.body.appendChild(fr);
+ try{const idoc=fr.contentDocument;idoc.open();idoc.write('<!doctype html><html><head><meta char'+'set="utf-8"><style>html,body{margin:0;background:#fff;color:#000}</style></head><body></body></html>');idoc.close();
+  const box=idoc.createElement('div');idoc.body.appendChild(box);
+  await window.docx.renderAsync(blob,box,null,{inWrapper:false,breakPages:true,useBase64URL:true,ignoreLastRenderedPageBreak:false});
+  const imgs=[].slice.call(box.querySelectorAll('img'));await Promise.all(imgs.map(i=>i.complete?1:new Promise(rs=>{i.onload=i.onerror=rs})));
+  try{if(idoc.fonts&&idoc.fonts.ready)await idoc.fonts.ready}catch(e){}
+  await new Promise(rs=>setTimeout(rs,250));
+  let pages=[].slice.call(box.querySelectorAll('section.docx'));if(!pages.length)pages=[box];
+  const J=window.jspdf.jsPDF,pdf=new J({unit:'pt',format:'a4'}),PW=595.28,PH=841.89;let np=0;
+  const cutAt=(cv,to,lim)=>{const g=cv.getContext('2d');for(let y=to;y>lim;y--){if(y+4>cv.height)continue;const d=g.getImageData(0,y,cv.width,4).data;let ok=true;for(let i=0;i<d.length;i+=4){if(d[i]<245||d[i+1]<245||d[i+2]<245){ok=false;break}}if(ok)return y}return to};
+  for(let i=0;i<pages.length;i++){const cv=await window.html2canvas(pages[i],{scale:2,backgroundColor:'#ffffff',useCORS:true,logging:false}),pH=Math.round(cv.width*PH/PW),k=cv.width/PW,pad=Math.round(40*k),single=cv.height<=pH+12;let y0=0;
+   while(y0<cv.height-12){const top=(!single&&y0>0)?pad:0;let y1;
+    if(single)y1=cv.height;else{y1=Math.min(y0+pH-top-pad,cv.height);if(cv.height-y1<=pad)y1=cv.height;else y1=cutAt(cv,y1,y0+Math.round(pH*0.6))}
+    const sl=document.createElement('canvas');sl.width=cv.width;sl.height=y1-y0;sl.getContext('2d').drawImage(cv,0,y0,cv.width,y1-y0,0,0,cv.width,y1-y0);
+    if(np++)pdf.addPage();pdf.addImage(sl.toDataURL('image/jpeg',0.92),'JPEG',0,top/k,PW,PW*sl.height/cv.width);y0=y1}}
+  return pdf.output('blob')}
+ finally{fr.remove()}}
+const saveBlob=(b,n)=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=n;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)};
 const signOf=()=>LET.find(x=>x.kind==='sign'&&x.co===me.id);
 function letterVars(e,o){const S=SAL.find(s=>s.empId===e.id),A=adm(e)||{};
  return {name:e.name,emp_id:e.id,designation:o.desig||'',department:e.dept||'',branch:e.branch||'',company:A.company||'',joining_date:fd(e.joined||e.created||''),letter_date:fd(o.date),effective_date:fd(o.eff),last_working_date:fd(o.eff),ctc:S?mny(S.ctc):'',ctc_words:S?inWords(S.ctc):'',manager:e.managerId?nm(e.managerId):'',signature:'',signatory_name:o.sname||'',signatory_designation:o.sdesig||'',approval_date:o.adate?fd(o.adate):''}}
@@ -453,7 +473,7 @@ function vLetAdmin(){const emps=CE().filter(x=>x.role==='employee'||x.role==='ma
  const tr=LTYPES.map(t=>{const tp=tplOf(t[0]);return '<tr><td><b>'+t[1]+'</b></td><td>'+(tp?esc(tp.name||'file')+' <span class="mut">('+esc(new Date(tp.at).toLocaleDateString('en-IN'))+')</span>':'<span class="p">Not uploaded</span>')+'</td><td><input id="tp_'+t[0]+'" type="file" accept=".docx" style="min-width:200px"></td><td><button data-a="saveTpl" data-t="'+t[0]+'">'+(tp?'Replace':'Upload')+'</button></td></tr>'}).join('');
  return '<div class="card"><h2>Letter templates</h2><p class="mut">Upload one Word (.docx) template for each letter. Write these placeholders where the details should appear: '+LPH.map(k=>'<code>{{'+k+'}}</code>').join(' ')+'. Type each placeholder in one go without changing its formatting inside the braces. Formatting of other text, headers, footers, logos and tables is kept.</p>'+tbl(['Letter','Current template','Choose file',''],[tr])+'<div class="err" id="er8"></div></div>'
  +signCard()+'<div class="card"><h2>Prepare a letter</h2><p class="mut">Prepare the letter, download it and check it, then approve it. The employee can download it only after you approve. Release a relieving letter before you deactivate the employee ID, because an inactive ID cannot log in.</p><div class="row"><div><label for="lt_e">Employee</label><select id="lt_e">'+emps.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+' ('+esc(x.id)+')'+(x.active===false?' - inactive':'')+'</option>').join('')+'</select></div><div><label for="lt_t">Letter</label><select id="lt_t">'+LTYPES.map(t=>'<option value="'+t[0]+'">'+t[1]+'</option>').join('')+'</select></div>'+fld('Designation','lt_d','text')+fld('Letter date','lt_dt','date','value="'+ymd(new Date())+'"')+fld('Effective date / last working day','lt_ef','date')+'<div><button data-a="genLetter">Prepare letter</button></div></div><div class="err" id="er9"></div></div>'
- +'<div class="card"><h2>Letters ('+ls.length+')</h2>'+tbl(['Employee','Letter','Letter date','Effective','Status','Action'],ls.map(l=>'<tr><td>'+esc(nm(l.empId))+' ('+esc(l.empId)+')</td><td>'+esc(ltName(l.type))+'</td><td>'+esc(fd(l.letterDate))+'</td><td>'+esc(fd(l.effDate))+'</td><td>'+letStatus(l)+'</td><td><button class="s" data-a="dlLetter" data-i="'+esc(l.id)+'">Download</button> '+(l.status==='Released'?'<button class="s" data-a="letAct" data-i="'+esc(l.id)+'" data-s="Draft">Withdraw</button>':'<button class="g" data-a="letAct" data-i="'+esc(l.id)+'" data-s="Released">Approve and release</button>')+' <button class="r" data-a="letAct" data-i="'+esc(l.id)+'" data-s="Delete">Delete</button></td></tr>'))+'</div>'}
+ +'<div class="card"><h2>Letters ('+ls.length+')</h2>'+tbl(['Employee','Letter','Letter date','Effective','Status','Action'],ls.map(l=>'<tr><td>'+esc(nm(l.empId))+' ('+esc(l.empId)+')</td><td>'+esc(ltName(l.type))+'</td><td>'+esc(fd(l.letterDate))+'</td><td>'+esc(fd(l.effDate))+'</td><td>'+letStatus(l)+'</td><td><button class="s" data-a="dlLetter" data-i="'+esc(l.id)+'">Download'+(l.status==='Released'?' PDF':'')+'</button> '+(l.status==='Released'?'<button class="s" data-a="dlLetter" data-i="'+esc(l.id)+'" data-f="docx">Word</button> <button class="s" data-a="letAct" data-i="'+esc(l.id)+'" data-s="Draft">Withdraw</button>':'<button class="g" data-a="letAct" data-i="'+esc(l.id)+'" data-s="Released">Approve and release</button>')+' <button class="r" data-a="letAct" data-i="'+esc(l.id)+'" data-s="Delete">Delete</button></td></tr>'))+'</div>'}
 const vLet=()=>me.role==='admin'?vLetAdmin():vMyLet();
 """
 
@@ -524,17 +544,22 @@ LET_ACTS = r""" salCalc(d){const cf=getCfg(),p=d.p;if(!cf)return;const mc=parseF
     const dl=await sb.storage.from('hrms-docs').download(tp.path);if(dl.error)throw new Error('Could not read the template: '+dl.error.message);
     let sig=null;if(sg&&sg.path){const im=await sb.storage.from('hrms-docs').download(sg.path);if(im.error)throw new Error('Could not read the signature: '+im.error.message);const sc=Math.min(180/sg.w,60/sg.h);sig={bytes:new Uint8Array(await im.data.arrayBuffer()),cx:Math.round(sg.w*sc*12700),cy:Math.round(sg.h*sc*12700)}}
     const fr=await fillDocx(dl.data,letterVars(x,{desig:l.designation,date:l.letterDate,eff:l.effDate,sname:sg&&sg.name,sdesig:sg&&sg.desig,adate:ymd(new Date())}),sig),path=me.id+'/'+x.id+'/letters/'+l.type+'_'+Date.now()+'_signed.docx';
+    let pb=null,pdfErr='';try{pb=await docxToPdf(fr.blob)}catch(e){pdfErr=e.message||String(e)}
+    if(!pb&&!confirm('The PDF could not be created ('+pdfErr+'). Release this letter as a Word file instead?'))return;
     const up=await sb.storage.from('hrms-docs').upload(path,fr.blob,{contentType:DOCXT});if(up.error)throw new Error('Upload failed: '+up.error.message);
-    await db.collection('letters').doc(l.id).update({status:'Released',path:path,signed:!!sig,signedBy:sg?sg.name:'',releasedAt:new Date().toISOString(),releasedBy:me.id});
-    try{await sb.storage.from('hrms-docs').remove([oldPath])}catch(e){}
-    note=ltName(l.type)+' approved'+(sig?' with signature':'')+' and released to '+nm(l.empId)+'.';render(1)}
+    let pdfPath='';if(pb){pdfPath=path.replace(/\.docx$/,'.pdf');const pu=await sb.storage.from('hrms-docs').upload(pdfPath,pb,{contentType:'application/pdf'});if(pu.error){try{await sb.storage.from('hrms-docs').remove([path])}catch(e){}throw new Error('PDF upload failed: '+pu.error.message)}}
+    await db.collection('letters').doc(l.id).update({status:'Released',path:path,pdfPath:pdfPath,signed:!!sig,signedBy:sg?sg.name:'',releasedAt:new Date().toISOString(),releasedBy:me.id});
+    try{await sb.storage.from('hrms-docs').remove([oldPath,l.pdfPath].filter(Boolean))}catch(e){}
+    note=ltName(l.type)+' approved'+(sig?' with signature':'')+' and released to '+nm(l.empId)+(pdfPath?' as a PDF.':'.');render(1)}
    else if(d.s==='Draft'){await db.collection('letters').doc(l.id).update({status:'Draft',releasedAt:'',releasedBy:''});note='Letter withdrawn. '+nm(l.empId)+' can no longer download it.';render(1)}
-   else if(d.s==='Delete'){if(!confirm('Delete this letter permanently?'))return;try{await sb.storage.from('hrms-docs').remove([l.path])}catch(e){}await db.collection('letters').doc(l.id).delete();note='Letter deleted.';render(1)}}
+   else if(d.s==='Delete'){if(!confirm('Delete this letter permanently?'))return;try{await sb.storage.from('hrms-docs').remove([l.path,l.pdfPath].filter(Boolean))}catch(e){}await db.collection('letters').doc(l.id).delete();note='Letter deleted.';render(1)}}
   catch(e){note=e.message;render(1)}},
  async dlLetter(d){const l=LET.find(y=>y.id===d.i&&y.kind==='letter');if(!l)return;if(me.role!=='admin'&&(l.empId!==me.id||l.status!=='Released'))return;
-  const r=await sb.storage.from('hrms-docs').createSignedUrl(l.path,120,{download:ltName(l.type)+' - '+nm(l.empId)+'.docx'});
-  if(r.error||!r.data){note='Could not download the letter: '+(r.error?r.error.message:'not found');render(1);return}
-  window.location.href=r.data.signedUrl},
+  const base=ltName(l.type)+' - '+nm(l.empId),url=async(pth,fn)=>{const r=await sb.storage.from('hrms-docs').createSignedUrl(pth,120,{download:fn});if(r.error||!r.data){note='Could not download the letter: '+(r.error?r.error.message:'not found');render(1);return}window.location.href=r.data.signedUrl};
+  if(l.pdfPath&&d.f!=='docx'){await url(l.pdfPath,base+'.pdf');return}
+  if(d.f==='docx'||l.status!=='Released'){await url(l.path,base+'.docx');return}
+  try{note='Preparing your PDF...';render(1);const dl=await sb.storage.from('hrms-docs').download(l.path);if(dl.error)throw new Error(dl.error.message);saveBlob(await docxToPdf(dl.data),base+'.pdf');note='';render(1)}
+  catch(e){note='Could not create the PDF ('+(e.message||e)+'). Downloading the Word file instead.';render(1);await url(l.path,base+'.docx')}},
 """
 
 SW_JS = r"""const V='hrms-__V__';
