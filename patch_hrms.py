@@ -38,6 +38,7 @@ async function doLogout(){offlineMode=false;offlinePin='';me=null;authed=false;i
 const pinCard=()=>'<div class="card"><h2>Change my PIN</h2><div class="row">'+fld('New PIN (min 4)','cp_p','password')+'<div><button data-a="changePin">Change</button></div></div><div class="err" id="cp_m"></div></div>';
 (async()=>{
   $('root').addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.disabled)act[b.dataset.a](b.dataset)});
+  $('root').addEventListener('change',e=>{if(e.target.id==='calm'){calMonth=e.target.value;render(1)}});
   $('root').addEventListener('input',e=>{const m=/^(ns_|es_)(mctc|sc_)/.exec(e.target.id||'');if(m)salSum(m[1])});
   $('root').addEventListener('focusout',()=>setTimeout(()=>{if(dirty&&!formBusy()&&!/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))render(1)},50));
   sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'&&authed)setTimeout(()=>doLogout().then(()=>render(1)),0)});
@@ -169,6 +170,22 @@ summary{cursor:pointer;font-weight:700;color:var(--ac);padding:10px 0}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}.row>div{flex:1;min-width:140px}
 @media (max-width:560px){main{padding:12px 10px 48px}.card{padding:14px;border-radius:16px}h1{font-size:19px}}
 @media (prefers-reduced-motion:reduce){.card{animation:none}button{transition:none}}
+table.cal{table-layout:fixed;width:100%;white-space:normal}
+table.cal th{padding:0 2px 6px;background:transparent;border:0;text-align:center}
+table.cal .wd{display:block;background:var(--th);color:var(--ac);border-radius:8px;padding:4px 0;font-size:12px;font-weight:600;letter-spacing:0;text-transform:none}
+table.cal td{height:64px;padding:4px 3px;border:1px solid var(--bd);vertical-align:top;text-align:center;white-space:normal}
+table.cal td.tod{background:rgba(250,204,21,.18)}
+.cd{display:block;text-align:right;font-size:14px;font-weight:600;color:var(--tx);padding-right:3px}
+.cb{display:block;margin-top:4px;padding:2px 0;border-radius:6px;font-size:11px;font-weight:700;line-height:1.3;overflow:hidden}
+.k_g{background:rgba(5,150,105,.16);color:var(--ok)}.k_r{background:rgba(225,29,72,.14);color:var(--er)}
+.k_b{background:rgba(59,130,246,.16);color:#2563eb}.k_bt{color:#2563eb}
+.k_h{background:rgba(245,158,11,.22);color:var(--wn)}.k_ht{color:var(--wn)}
+.k_p{background:rgba(139,92,246,.16);color:var(--ac)}.k_pt{color:var(--ac)}
+.k_o{background:rgba(249,115,22,.16);color:#ea580c}.k_n{color:var(--mut);font-weight:600}
+.cs{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 18px;padding:10px 12px;margin-top:10px;border-radius:12px;background:var(--th);font-weight:700;font-size:14px}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .k_b,:root:not([data-theme="light"]) .k_bt{color:#7aa2ff}:root:not([data-theme="light"]) .k_o{color:#fb923c}}
+:root[data-theme="dark"] .k_b,:root[data-theme="dark"] .k_bt{color:#7aa2ff}:root[data-theme="dark"] .k_o{color:#fb923c}
+@media (max-width:560px){table.cal td{height:56px;padding:3px 1px}.cd{font-size:13px;padding-right:2px}.cb{font-size:10px;margin-top:3px}.cs{font-size:13px;gap:4px 12px}}
 """
 
 PAY_JS = r"""const mny=n=>Number(n||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -562,6 +579,39 @@ LET_ACTS = r""" salCalc(d){const cf=getCfg(),p=d.p;if(!cf)return;const mc=parseF
   catch(e){note='Could not create the PDF ('+(e.message||e)+'). Downloading the Word file instead.';render(1);await url(l.path,base+'.docx')}},
 """
 
+CAL_JS = r"""let calMonth='';
+const MONTHN=['January','February','March','April','May','June','July','August','September','October','November','December'],WDN=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+function calInfo(e,d,t){const j=e.joined||e.created;if(j&&d<j)return null;
+ const R=RU(e),a=A.find(x=>x.id===e.id+'_'+d),worked=!!(a&&a.in)&&d<=t,hl=hol(coOf(e),d);
+ if(R.weeklyOff.includes(new Date(d+'T00:00:00').getDay()))return {b:worked?'P/WO':'WO',c:worked?'g':'b',k:'wo',s:worked?'Weekly Off (worked)':'Weekly Off'};
+ if(hl)return {b:worked?'P/HOL':'HOL',c:worked?'g':'h',k:'hol',s:'Holiday - '+hl.name};
+ const s=status(e,d,t);
+ if(!s||(d===t&&!a&&s==='Absent'))return {b:'-',c:'n',k:'',s:d===t?'Today':''};
+ if(s.startsWith('Present')){if(s.indexOf('(WFH)')>=0)return {b:'WFH',c:'p',k:'p',s:s};return /Short Leave/.test(s)?{b:'SL',c:'g',k:'p',s:s}:{b:'PP',c:'g',k:'p',s:s}}
+ if(s.startsWith('Half Day (Short'))return {b:'HD',c:'o',k:'hd',s:s};
+ if(s.startsWith('Missed'))return {b:'MP',c:'o',k:'p',s:s};
+ if(s==='On Leave - Leave Without Pay')return {b:'LWP',c:'r',k:'a',s:s};
+ if(s==='On Leave - Half Day')return {b:'HL',c:'p',k:'hl',s:s};
+ if(s.startsWith('On Leave'))return {b:'LV',c:'p',k:'l',s:s};
+ if(s.startsWith('WFH'))return {b:'WFH',c:'p',k:'p',s:s};
+ return {b:'AB',c:'r',k:'a',s:s}}
+function calCard(){const t=ymd(new Date()),j=(me.joined||me.created||'').slice(0,7);let ms=[];
+ {const d=new Date();d.setDate(1);for(let i=0;i<12;i++){ms.push(d.getFullYear()+'-'+pad(d.getMonth()+1));d.setMonth(d.getMonth()-1)}}
+ ms=ms.filter(m=>!j||m>=j);if(!ms.length)ms=[t.slice(0,7)];
+ const ym=ms.includes(calMonth)?calMonth:ms[0],y=+ym.slice(0,4),m=+ym.slice(5),D=new Date(y,m,0).getDate(),first=new Date(y,m-1,1).getDay(),c={p:0,a:0,wo:0,hol:0,l:0},nf=x=>String(+x.toFixed(1));
+ let rows='',cells='';for(let i=0;i<first;i++)cells+='<td></td>';
+ for(let i=1;i<=D;i++){const d=ym+'-'+pad(i),f=calInfo(me,d,t),a=A.find(x=>x.id===me.id+'_'+d);
+  if(f){if(f.k==='p')c.p+=1;else if(f.k==='hd'){c.p+=.5;c.a+=.5}else if(f.k==='hl'){c.l+=.5;c.a+=.5}else if(f.k==='a')c.a+=1;else if(f.k==='l')c.l+=1;else if(f.k==='wo')c.wo+=1;else if(f.k==='hol')c.hol+=1}
+  const ttl=fd(d)+(f&&f.s?' - '+f.s:'')+(a&&a.in?' | In '+tm(a.in)+(a.out?', Out '+tm(a.out):''):'');
+  cells+='<td class="'+(d===t?'tod':'')+'" title="'+esc(ttl)+'"><span class="cd">'+i+'</span>'+(f?'<span class="cb k_'+f.c+'">'+f.b+'</span>':'')+'</td>';
+  if((first+i)%7===0||i===D){if(i===D)for(let z=(first+i)%7;z>0&&z<7;z++)cells+='<td></td>';rows+='<tr>'+cells+'</tr>';cells=''}}
+ return '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px"><h2 style="margin:0">Calendar</h2><div style="width:190px"><select id="calm" aria-label="Month">'+ms.map(v=>'<option value="'+v+'"'+(v===ym?' selected':'')+'>'+MONTHN[+v.slice(5)-1]+' '+v.slice(0,4)+'</option>').join('')+'</select></div></div>'
+  +'<div class="tw"><table class="cal"><tr>'+WDN.map(w=>'<th><span class="wd">'+w+'</span></th>').join('')+'</tr>'+rows+'</table></div>'
+  +'<div class="cs"><span class="ap">Present '+nf(c.p)+'</span><span class="rj">Absent '+nf(c.a)+'</span><span class="k_bt">Week Off '+nf(c.wo)+'</span><span class="k_ht">Holiday '+nf(c.hol)+'</span><span class="k_pt">Leave '+nf(c.l)+'</span></div>'
+  +'<p class="mut" style="margin:8px 0 0">PP present &middot; WFH work from home &middot; SL short leave &middot; HD half day (short hours) &middot; MP missed punch-out &middot; AB absent &middot; LV leave &middot; LWP leave without pay &middot; WO weekly off &middot; HOL holiday &middot; P/WO worked on a weekly off. Tap or hold a day to see its details.</p></div>'}
+function vDayCal(){const h=vDay(),i=h.indexOf('<div class="card"><h2>Last 31 records');return i<0?h+calCard():h.slice(0,i)+calCard()+h.slice(i)}
+"""
+
 SW_JS = r"""const V='hrms-__V__';
 const CORE=['/','/manifest.webmanifest','/icon.png'];
 const EXT=['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js','https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js'];
@@ -601,9 +651,10 @@ def main():
         s = s[:i] + new + s[j:]
 
     rep('<script>\nconst LOGO=', CDN)
-    cut("(async()=>{\n  try{db=await claude.use('db')}", 'function render(f){', NEW_INIT + PAY_JS + PROF_JS + OFFLINE_JS + LET_JS)
+    cut("(async()=>{\n  try{db=await claude.use('db')}", 'function render(f){', NEW_INIT + PAY_JS + PROF_JS + OFFLINE_JS + LET_JS + CAL_JS)
     cut('  if(!(ld.e&&ld.a&&ld.l&&ld.h)){R.innerHTML=', '  const SA=me.role===', NEW_GATE)
     rep("hol:vHol}[tab])();", "hol:vHol}[tab])()+pinCard();")
+    rep("({day:vDay,leave:vLeave", "({day:vDayCal,leave:vLeave")
     cut(' async setup(){', " tab(d){tab=d.t", NEW_ACTS + LET_ACTS)
     # setup + login screens
     rep("fld('PIN (min 4 digits)','sp','password')+'</div><p><button data-a=\"setup\">Create Super Admin</button></p>",
