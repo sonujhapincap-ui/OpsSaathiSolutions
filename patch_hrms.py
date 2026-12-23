@@ -620,7 +620,7 @@ function bdayCard(){const now=new Date(),t0=new Date(now.getFullYear(),now.getMo
   if(n&&n.diff<=7)L.push({id:x.id,name:x.name,d:n.d,diff:n.diff})});
  L.sort((a,b)=>a.diff-b.diff||String(a.name).localeCompare(String(b.name)));
  return '<div class="card"><h2>Upcoming birthdays <span class="mut">(next 7 days)</span></h2>'+(L.length?L.map(b=>'<div class="bi"><span class="bn">'+esc(b.name)+(b.id===me.id?' (You)':'')+'</span><span class="mut">'+esc(b.d.toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'}))+'</span><span class="cb bt '+(b.diff===0?'k_g':'k_p')+'">'+(b.diff===0?'Today':b.diff===1?'Tomorrow':'in '+b.diff+' days')+'</span></div>').join(''):'<p class="mut" style="margin:0">No birthdays in the next 7 days.</p>')+'</div>'}
-function vDayCal(){const h=vDay(),i=h.indexOf('<div class="card"><h2>Last 31 records'),x=bdayCard()+calCard();return i<0?h+x:h.slice(0,i)+x+h.slice(i)}
+function vDayCal(){const h=vDay(),i=h.indexOf('<div class="card"><h2>Last 31 records'),k=i<0?h.length:i;return h.slice(0,k)+calCard()+h.slice(k)+bdayCard()}
 """
 
 SW_JS = r"""const V='hrms-__V__';
