@@ -9,10 +9,10 @@ CDN = '<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/di
 NEW_INIT = r"""const SB_URL='https://yqxoqyexjgfesttjqjbo.supabase.co',SB_KEY='sb_publishable_Wi8UMz2YMBszf2CxYizRBQ_E9S5jugY';
 const sb=supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true}});
 const emailOf=i=>i.toLowerCase()+'@opssaathi.example.com',PW=p=>'ops-'+p;
-const COLS=['employees','attendance','leaves','holidays','salary','payroll','profile','letters','paycfg'],KEY={employees:'e',attendance:'a',leaves:'l',holidays:'h',salary:'s',payroll:'p',profile:'f',letters:'t',paycfg:'c'};
-let SAL=[],PAY=[],PROF=[],LET=[],CFG=[];
-const SET={employees:x=>E=x,attendance:x=>A=x,leaves:x=>Lv=x,holidays:x=>H=x,salary:x=>SAL=x,payroll:x=>PAY=x,profile:x=>PROF=x,letters:x=>LET=x,paycfg:x=>CFG=x};
-let rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{},profile:{},letters:{},paycfg:{}},authed=false,authReady=false,showSetup=false,chan=null;
+const COLS=['employees','attendance','leaves','holidays','salary','payroll','profile','letters','paycfg','birthdays'],KEY={employees:'e',attendance:'a',leaves:'l',holidays:'h',salary:'s',payroll:'p',profile:'f',letters:'t',paycfg:'c',birthdays:'b'};
+let SAL=[],PAY=[],PROF=[],LET=[],CFG=[],BDY=[];
+const SET={employees:x=>E=x,attendance:x=>A=x,leaves:x=>Lv=x,holidays:x=>H=x,salary:x=>SAL=x,payroll:x=>PAY=x,profile:x=>PROF=x,letters:x=>LET=x,paycfg:x=>CFG=x,birthdays:x=>BDY=x};
+let rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{},profile:{},letters:{},paycfg:{},birthdays:{}},authed=false,authReady=false,showSetup=false,chan=null;
 const push=n=>{SET[n](Object.keys(rows[n]).map(id=>Object.assign({id},rows[n][id])));ld[KEY[n]]=1};
 async function loadAll(){for(const n of COLS){let from=0;const o={};for(;;){const r=await sb.from('hrms_docs').select('id,data').eq('coll',n).range(from,from+999);if(r.error)throw new Error(r.error.message);r.data.forEach(x=>o[x.id]=x.data);if(r.data.length<1000)break;from+=1000}rows[n]=o;push(n)}}
 function listen(){if(chan)return;chan=sb.channel('hrms').on('postgres_changes',{event:'*',schema:'public',table:'hrms_docs'},p=>{const r=p.eventType==='DELETE'?p.old:p.new;if(!r||!rows[r.coll])return;if(p.eventType==='DELETE')delete rows[r.coll][r.id];else rows[r.coll][r.id]=r.data;push(r.coll);render()}).subscribe()}
@@ -34,7 +34,7 @@ async function start(id){offlineMode=false;me={id};authed=true;ld={e:0,a:0,l:0,h
  try{await loadAll();applyQueueOverlay();listen();await offSave('');await syncPunches();await autoPayroll()}
  catch(e){if(isNet(e)&&offLoad(id)&&enterOffline(id,'')){note='No internet connection. You can still punch in and out; your punches will sync automatically.';render(1);return}
   note='Database error: '+(e.message||e);COLS.forEach(n=>ld[KEY[n]]=1)}render(1)}
-async function doLogout(){offlineMode=false;offlinePin='';me=null;authed=false;if(chan){try{sb.removeChannel(chan)}catch(e){}chan=null}try{await sb.auth.signOut()}catch(e){}rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{},profile:{},letters:{},paycfg:{}};E=[];A=[];Lv=[];H=[];SAL=[];PAY=[];PROF=[];LET=[];CFG=[];ld={e:0,a:0,l:0,h:0}}
+async function doLogout(){offlineMode=false;offlinePin='';me=null;authed=false;if(chan){try{sb.removeChannel(chan)}catch(e){}chan=null}try{await sb.auth.signOut()}catch(e){}rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{},profile:{},letters:{},paycfg:{},birthdays:{}};E=[];A=[];Lv=[];H=[];SAL=[];PAY=[];PROF=[];LET=[];CFG=[];BDY=[];ld={e:0,a:0,l:0,h:0}}
 const pinCard=()=>'<div class="card"><h2>Change my PIN</h2><div class="row">'+fld('New PIN (min 4)','cp_p','password')+'<div><button data-a="changePin">Change</button></div></div><div class="err" id="cp_m"></div></div>';
 (async()=>{
   $('root').addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.disabled)act[b.dataset.a](b.dataset)});
@@ -185,6 +185,9 @@ table.cal td.tod{background:rgba(250,204,21,.18)}
 .cs{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 18px;padding:10px 12px;margin-top:10px;border-radius:12px;background:var(--th);font-weight:700;font-size:14px}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .k_b,:root:not([data-theme="light"]) .k_bt{color:#7aa2ff}:root:not([data-theme="light"]) .k_o{color:#fb923c}}
 :root[data-theme="dark"] .k_b,:root[data-theme="dark"] .k_bt{color:#7aa2ff}:root[data-theme="dark"] .k_o{color:#fb923c}
+.bi{display:flex;align-items:center;gap:10px;padding:9px 2px;border-bottom:1px solid var(--bd)}.bi:last-child{border-bottom:0}
+.bn{flex:1;font-weight:700;min-width:0;overflow-wrap:anywhere}
+.cb.bt{display:inline-block;margin:0;padding:3px 10px;font-size:12px;white-space:nowrap}
 @media (max-width:560px){table.cal td{height:56px;padding:3px 1px}.cd{font-size:13px;padding-right:2px}.cb{font-size:10px;margin-top:3px}.cs{font-size:13px;gap:4px 12px}}
 """
 
@@ -347,7 +350,8 @@ async function storeProf(id,P){const old=PROF.find(x=>x.empId===id),docs=Object.
   rec.bank=ob;if(old&&old.bankNote)rec.bankNote=old.bankNote;
   if(has&&chg){const same=pb&&K.every(k=>(pb[k]||'')===(nb[k]||''));rec.pendingBank=same?pb:Object.assign({},nb,{at:new Date().toISOString(),by:me.id});if(!same)delete rec.bankNote}}
  else{if(old&&old.pendingBank)rec.pendingBank=old.pendingBank;if(old&&old.bankNote)rec.bankNote=old.bankNote}
- await db.collection('profile').doc(id).set(rec)}
+ await db.collection('profile').doc(id).set(rec);
+ try{const md=/^\d{4}-\d{2}-\d{2}$/.test(P.f.dob||'')?P.f.dob.slice(5):'';if(md)await db.collection('birthdays').doc(id).set({empId:id,co:coOf(me),md:md,at:new Date().toISOString()});else if(rows.birthdays[id])await db.collection('birthdays').doc(id).delete()}catch(e){}}
 let editProfId='';
 const profCard=()=>{const x=editProfId&&emp(editProfId);if(!x||x.role==='admin'||x.role==='superadmin'||coOf(x)!==coOf(me))return '';
  return '<div class="card"><h2>Profile and documents: '+esc(x.name)+' ('+esc(x.id)+')</h2>'+profInfo(PROF.find(y=>y.empId===x.id))+bankBanner(PROF.find(y=>y.empId===x.id))+profForm('epf_',PROF.find(y=>y.empId===x.id),true)+'<p class="row" style="margin-top:12px"><button data-a="saveProf">Save profile</button><button class="s" data-a="closeProf">Cancel</button></p><div class="err" id="er6"></div></div>'};
@@ -385,7 +389,7 @@ async function offSave(pin){try{const x=emp(me.id);if(!x||x.role==='superadmin')
  localStorage.setItem(offKey(x.id),JSON.stringify(o))}catch(e){}}
 function applyQueueOverlay(){if(!me)return;let ch=false;qLoad().forEach(it=>{if(it.t==='in'){if(!rows.attendance[it.id]){rows.attendance[it.id]=Object.assign({},it.data);ch=true}}else{const r=rows.attendance[it.id];if(r&&!r.out){rows.attendance[it.id]=Object.assign({},r,it.patch);ch=true}}});if(ch)push('attendance')}
 function enterOffline(id,pin){const o=offLoad(id);if(!o||!o.me||!offAllowed(o))return false;
- rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{},profile:{},letters:{},paycfg:{}};E=[];A=[];Lv=[];H=[];SAL=[];PAY=[];PROF=[];LET=[];CFG=[];
+ rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{},profile:{},letters:{},paycfg:{},birthdays:{}};E=[];A=[];Lv=[];H=[];SAL=[];PAY=[];PROF=[];LET=[];CFG=[];BDY=[];
  const t=ymd(new Date());if(o.today&&o.today.date===t)rows.attendance[id+'_'+t]=o.today.rec;
  E=[o.adm,o.me].filter((x,i,a)=>x&&a.findIndex(y=>y.id===x.id)===i);me=o.me;offlineMode=true;offlinePin=pin||'';authed=true;ld={e:1,a:1,l:1,h:1,s:1,p:1,f:1};applyQueueOverlay();push('attendance');return true}
 async function offlineLogin(i,p){const o=offLoad(i);if(!o||!o.hash)return er('No saved login for this ID on this device. Offline login only works if your company has offline punching enabled and you have logged in on this device before, while online.');
@@ -609,7 +613,14 @@ function calCard(){const t=ymd(new Date()),j=(me.joined||me.created||'').slice(0
   +'<div class="tw"><table class="cal"><tr>'+WDN.map(w=>'<th><span class="wd">'+w+'</span></th>').join('')+'</tr>'+rows+'</table></div>'
   +'<div class="cs"><span class="ap">Present '+nf(c.p)+'</span><span class="rj">Absent '+nf(c.a)+'</span><span class="k_bt">Week Off '+nf(c.wo)+'</span><span class="k_ht">Holiday '+nf(c.hol)+'</span><span class="k_pt">Leave '+nf(c.l)+'</span></div>'
   +'<p class="mut" style="margin:8px 0 0">PP present &middot; WFH work from home &middot; SL short leave &middot; HD half day (short hours) &middot; MP missed punch-out &middot; AB absent &middot; LV leave &middot; LWP leave without pay &middot; WO weekly off &middot; HOL holiday &middot; P/WO worked on a weekly off. Tap or hold a day to see its details.</p></div>'}
-function vDayCal(){const h=vDay(),i=h.indexOf('<div class="card"><h2>Last 31 records');return i<0?h+calCard():h.slice(0,i)+calCard()+h.slice(i)}
+function bdayCard(){const now=new Date(),t0=new Date(now.getFullYear(),now.getMonth(),now.getDate()),L=[];
+ BDY.forEach(b=>{const x=emp(b.empId);if(!x||x.active===false||x.role==='superadmin'||coOf(x)!==coOf(me)||!/^\d{2}-\d{2}$/.test(b.md||''))return;
+  const mo=+b.md.slice(0,2),dy=+b.md.slice(3);if(mo<1||mo>12||dy<1||dy>31)return;let n=null;
+  for(const yr of [t0.getFullYear(),t0.getFullYear()+1]){let d=new Date(yr,mo-1,dy);if(mo===2&&dy===29&&d.getMonth()!==1)d=new Date(yr,1,28);const diff=Math.round((d-t0)/864e5);if(diff>=0){n={d:d,diff:diff};break}}
+  if(n&&n.diff<=7)L.push({id:x.id,name:x.name,d:n.d,diff:n.diff})});
+ L.sort((a,b)=>a.diff-b.diff||String(a.name).localeCompare(String(b.name)));
+ return '<div class="card"><h2>Upcoming birthdays <span class="mut">(next 7 days)</span></h2>'+(L.length?L.map(b=>'<div class="bi"><span class="bn">'+esc(b.name)+(b.id===me.id?' (You)':'')+'</span><span class="mut">'+esc(b.d.toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'}))+'</span><span class="cb bt '+(b.diff===0?'k_g':'k_p')+'">'+(b.diff===0?'Today':b.diff===1?'Tomorrow':'in '+b.diff+' days')+'</span></div>').join(''):'<p class="mut" style="margin:0">No birthdays in the next 7 days.</p>')+'</div>'}
+function vDayCal(){const h=vDay(),i=h.indexOf('<div class="card"><h2>Last 31 records'),x=bdayCard()+calCard();return i<0?h+x:h.slice(0,i)+x+h.slice(i)}
 """
 
 SW_JS = r"""const V='hrms-__V__';
