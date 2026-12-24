@@ -38,7 +38,7 @@ async function doLogout(){offlineMode=false;offlinePin='';me=null;authed=false;i
 const pinCard=()=>'<div class="card"><h2>Change my PIN</h2><div class="row">'+fld('New PIN (min 4)','cp_p','password')+'<div><button data-a="changePin">Change</button></div></div><div class="err" id="cp_m"></div></div>';
 (async()=>{
   $('root').addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.disabled)act[b.dataset.a](b.dataset)});
-  $('root').addEventListener('change',e=>{if(e.target.id==='calm'){calMonth=e.target.value;render(1)}});
+  $('root').addEventListener('change',e=>{if(e.target.id==='calm'){calMonth=e.target.value;render(1)}else if(/^(ns_|es_)st$/.test(e.target.id||''))salSwitch(e.target.id.slice(0,3))});
   $('root').addEventListener('input',e=>{const m=/^(ns_|es_)(mctc|sc_)/.exec(e.target.id||'');if(m)salSum(m[1])});
   $('root').addEventListener('focusout',()=>setTimeout(()=>{if(dirty&&!formBusy()&&!/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))render(1)},50));
   sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'&&authed)setTimeout(()=>doLogout().then(()=>render(1)),0)});
@@ -203,7 +203,8 @@ const readSalOld=p=>{const o={};let any=false;for(const f of SALF){const t=$(p+f
 const salDocOld=(id,o)=>({empId:id,co:me.id,ctc:o.ctc,inHand:o.ih,pfEmp:o.pfe,pfEr:o.pfr,esiEmp:o.esie,esiEr:o.esir,lwf:o.lwf,updated:new Date().toISOString()});
 const ctcNoteOld=o=>{const tot=o.ih+o.pfe+o.esie+o.lwf+o.pfr+o.esir,mc=o.ctc/12;return Math.abs(mc-tot)>Math.max(50,mc*0.01)?' Note: CTC/12 is Rs. '+Math.round(mc)+' but the structure adds up to Rs. '+Math.round(tot)+'.':''};
 const CFGK={earning:'Earning',employer:'Employer contribution',deduction:'Employee deduction'},CALCK=[['fixed','Fixed amount (typed per employee)'],['pctctc','% of CTC'],['pctcomp','% of another item'],['balance','Balance of CTC']],WHENK=[['pro','Every month, prorated'],['fix','Every month, fixed'],['opt','Only when ticked, fixed']];
-const getCfg=()=>{const c=CFG.find(x=>x.kind==='cfg'&&x.co===coOf(me));return c&&c.comps&&c.comps.length?c.comps:null};
+const getStructs=()=>{const c=CFG.find(x=>x.kind==='cfg'&&x.co===coOf(me));if(!c)return [];if(c.structs&&c.structs.length)return c.structs;return c.comps&&c.comps.length?[{id:'s1',name:'Standard',comps:c.comps}]:[]};
+const getCfg=()=>{const L=getStructs();return L.length?L[0].comps:null};
 const sumKind=(cf,a,k)=>cf.filter(c=>c.kind===k).reduce((s,c)=>s+(a[c.id]||0),0);
 function calcSal(cf,ctcM,fx){const a={},rd=Math.round;
  cf.forEach(c=>{if(c.calc==='fixed')a[c.id]=Math.max(0,+fx[c.id]||0);else if(c.calc==='pctctc')a[c.id]=rd(ctcM*(c.val||0)/100);else if(c.calc==='pctcomp')a[c.id]=rd((a[c.ref]||0)*(c.val||0)/100);
@@ -212,31 +213,48 @@ function calcSal(cf,ctcM,fx){const a={},rd=Math.round;
  return a}
 const calcHint=(c,cf)=>{const rf=cf.find(x=>x.id===c.ref),cap=c.cap>0?', max '+c.cap:'';return c.calc==='pctctc'?c.val+'% of CTC'+cap:c.calc==='pctcomp'?c.val+'% of '+(rf?rf.name:'?')+cap:c.calc==='balance'?'balance of CTC':'fixed'};
 const sumTxt=(cf,a,mc)=>{const E=sumKind(cf,a,'earning'),R=sumKind(cf,a,'employer'),D=sumKind(cf,a,'deduction');return 'Earnings Rs. '+mny(E)+' + employer contributions Rs. '+mny(R)+' = <b>CTC Rs. '+mny(E+R)+'</b> a month (Rs. '+mny((E+R)*12)+' a year)'+(mc&&Math.abs(mc-E-R)>1?' <span class="rj">- this differs from the CTC you entered</span>':'')+'. Deductions Rs. '+mny(D)+'. <b>In hand Rs. '+mny(E-D)+'</b>.'};
-const salForm=(p,s)=>{const cf=getCfg();if(!cf)return salFormOld(p,s);
- const legacy=!!(s&&!s.comps),am={};(s&&s.comps||[]).forEach(c=>am[c.id]=c.amt);const mc=s&&s.comps?(s.ctcMonthly!=null?s.ctcMonthly:Math.round((s.ctc||0)/12)):'';
+const SYN={};
+const structList=p=>getStructs().concat(SYN[p]?[SYN[p]]:[]);
+const curStruct=p=>{const L=structList(p),el=$(p+'st');return L.find(x=>x.id===(el&&el.value))||L[0]};
+const fieldsHtml=(p,st,am)=>'<div class="row">'+st.comps.map(c=>fld(esc(c.name)+' <span class="mut">('+esc(CFGK[c.kind]||'')+', '+esc(calcHint(c,st.comps))+')</span>',p+'sc_'+c.id,'number','min="0" step="any" value="'+(am[c.id]==null?'':am[c.id])+'"')).join('')+'</div>';
+const salForm=(p,s)=>{const L=getStructs();if(!L.length)return salFormOld(p,s);
+ const legacy=!!(s&&!s.comps),sid=s&&s.comps?(s.structId||L[0].id):L[0].id;SYN[p]=null;
+ if(s&&s.comps&&!L.some(x=>x.id===sid))SYN[p]={id:sid,name:(s.structName||'Previous structure')+' (removed)',comps:s.comps.map(c=>({id:c.id,name:c.name,kind:c.kind,calc:'fixed',val:0,ref:'',cap:0,when:c.when||'pro'}))};
+ const all=structList(p),st=all.find(x=>x.id===sid)||all[0],am={};(s&&s.comps||[]).forEach(c=>am[c.id]=c.amt);
+ const mc=s&&s.comps?(s.ctcMonthly!=null?s.ctcMonthly:Math.round((s.ctc||0)/12)):'';
  return '<h3 style="margin:14px 0 6px;font-size:15px">Salary structure <span class="mut">(optional, all amounts monthly in Rs.)</span></h3>'
   +(legacy?'<p class="mut">This employee has an older salary structure (yearly CTC Rs. '+mny(s.ctc)+'). Leave this section empty to keep it, or fill it in to replace it.</p><input type="hidden" id="'+p+'legacy" value="1">':'')
-  +'<div class="row">'+fld('Monthly CTC',p+'mctc','number','min="0" step="any" value="'+mc+'"')+'<div style="flex:0 0 auto;min-width:0"><button type="button" class="s" data-a="salCalc" data-p="'+p+'">Calculate</button></div></div>'
-  +'<p class="mut" style="margin:6px 0">Type the monthly CTC and click Calculate. Items with a rule are filled in for you, and you can still change any amount. Fixed items (like LWF) you type yourself.</p>'
-  +'<div class="row">'+cf.map(c=>fld(esc(c.name)+' <span class="mut">('+esc(CFGK[c.kind]||'')+', '+esc(calcHint(c,cf))+')</span>',p+'sc_'+c.id,'number','min="0" step="any" value="'+(am[c.id]==null?'':am[c.id])+'"')).join('')+'</div><p class="mut" id="'+p+'sum">'+(s&&s.comps?sumTxt(cf,am,mc):'')+'</p>'};
-function salSum(p){const cf=getCfg(),el=$(p+'sum');if(!cf||!el)return;const a={};cf.forEach(c=>{const i=$(p+'sc_'+c.id);a[c.id]=i?(parseFloat(i.value)||0):0});el.innerHTML=sumTxt(cf,a,parseFloat(($(p+'mctc')||{}).value)||0)}
-const readSal=p=>{const cf=getCfg();if(!cf)return readSalOld(p);
+  +'<div class="row">'+(all.length>1?'<div><label for="'+p+'st">Salary structure</label><select id="'+p+'st">'+all.map(x=>'<option value="'+esc(x.id)+'"'+(x.id===st.id?' selected':'')+'>'+esc(x.name)+'</option>').join('')+'</select></div>':'<input type="hidden" id="'+p+'st" value="'+esc(st.id)+'">')+fld('Monthly CTC',p+'mctc','number','min="0" step="any" value="'+mc+'"')+'<div style="flex:0 0 auto;min-width:0"><button type="button" class="s" data-a="salCalc" data-p="'+p+'">Calculate</button></div></div>'
+  +'<p class="mut" style="margin:6px 0">Choose the structure, type the monthly CTC and click Calculate. Items with a rule are filled in for you, and you can still change any amount. Fixed items (like LWF) you type yourself.</p>'
+  +'<div id="'+p+'fields">'+fieldsHtml(p,st,am)+'</div><p class="mut" id="'+p+'sum">'+(s&&s.comps?sumTxt(st.comps,am,mc):'')+'</p>'};
+function salSum(p){const st=curStruct(p),el=$(p+'sum');if(!st||!el)return;const cf=st.comps,a={};cf.forEach(c=>{const i=$(p+'sc_'+c.id);a[c.id]=i?(parseFloat(i.value)||0):0});el.innerHTML=sumTxt(cf,a,parseFloat(($(p+'mctc')||{}).value)||0)}
+function salSwitch(p){const st=curStruct(p),f=$(p+'fields');if(st&&f){f.innerHTML=fieldsHtml(p,st,{});salSum(p)}}
+const readSal=p=>{const L=getStructs();if(!L.length)return readSalOld(p);const st=curStruct(p),cf=st.comps;
  const mt=($(p+'mctc').value||'').trim(),vals={};let any=mt!=='';
  for(const c of cf){const el=$(p+'sc_'+c.id),v=el?el.value.trim():'';if(v!=='')any=true;const n=v===''?0:parseFloat(v);if(isNaN(n)||n<0)return 'Salary amounts must be numbers of 0 or more.';vals[c.id]=n}
  if(!any)return $(p+'legacy')?{keep:true}:null;
  const ctcM=parseFloat(mt);if(!(ctcM>0))return 'Enter the monthly CTC.';
  if(!(sumKind(cf,vals,'earning')>0))return 'Enter the salary amounts, or click Calculate to fill them from the CTC.';
- return {ctcM:ctcM,comps:cf.map(c=>({id:c.id,name:c.name,kind:c.kind,when:c.kind==='deduction'?(c.when||'pro'):'pro',amt:vals[c.id]}))}};
+ return {ctcM:ctcM,structId:st.id,structName:st.name,comps:cf.map(c=>({id:c.id,name:c.name,kind:c.kind,when:c.kind==='deduction'?(c.when||'pro'):'pro',amt:vals[c.id]}))}};
 const salDoc=(id,o)=>{if(!o.comps)return salDocOld(id,o);const cs=k=>o.comps.filter(c=>c.kind===k).reduce((s,c)=>s+(c.amt||0),0);
- return {empId:id,co:me.id,ctc:Math.round(o.ctcM*12),ctcMonthly:o.ctcM,comps:o.comps,inHand:cs('earning')-cs('deduction'),updated:new Date().toISOString()}};
+ return {empId:id,co:me.id,ctc:Math.round(o.ctcM*12),ctcMonthly:o.ctcM,comps:o.comps,structId:o.structId||'',structName:o.structName||'',inHand:cs('earning')-cs('deduction'),updated:new Date().toISOString()}};
 const ctcNote=o=>{if(o.keep)return '';if(!o.comps)return ctcNoteOld(o);const t=o.comps.filter(c=>c.kind!=='deduction').reduce((s,c)=>s+(c.amt||0),0);return Math.abs(o.ctcM-t)>Math.max(50,o.ctcM*0.01)?' Note: the monthly CTC is Rs. '+Math.round(o.ctcM)+' but earnings plus employer contributions add up to Rs. '+Math.round(t)+'.':''};
 const payLines=p=>p.lines||{earn:[['Gross salary (full month)',p.grossFull],['Less: loss of pay',p.gross-p.grossFull]],ded:[['PF - employee',p.pfEmp],['ESI - employee',p.esiEmp],['LWF',p.lwf]],er:[['PF - employer',p.pfEr],['ESI - employer',p.esiEr]]};
-let cfgDraft=null,cfgCo='';
-const cfgSync=()=>{if(!cfgDraft)return;cfgDraft.forEach((c,i)=>{const g=k=>$('cf_'+k+i);if(!g('n'))return;c.name=g('n').value.trim();c.kind=g('k').value;c.calc=g('c').value;c.val=parseFloat(g('v').value)||0;c.ref=g('r').value;c.cap=parseFloat(g('m').value)||0;c.when=g('w').value})};
-function cfgCard(){if(cfgCo!==me.id){cfgDraft=null;cfgCo=me.id}
- const d=cfgDraft||(cfgDraft=(getCfg()||[]).map(c=>Object.assign({},c))),op=(arr,cur)=>arr.map(x=>'<option value="'+x[0]+'"'+(cur===x[0]?' selected':'')+'>'+x[1]+'</option>').join('');
- const rows=d.map((c,i)=>'<tr><td><input id="cf_n'+i+'" value="'+esc(c.name)+'" maxlength="40" style="min-width:140px"></td><td><select id="cf_k'+i+'">'+op(Object.entries(CFGK),c.kind)+'</select></td><td><select id="cf_c'+i+'">'+op(CALCK,c.calc)+'</select></td><td><input id="cf_v'+i+'" type="number" min="0" step="any" value="'+(c.val||'')+'" style="width:80px"></td><td><select id="cf_r'+i+'"><option value="">-</option>'+d.slice(0,i).filter(y=>y.calc!=='balance').map(y=>'<option value="'+esc(y.id)+'"'+(c.ref===y.id?' selected':'')+'>'+esc(y.name)+'</option>').join('')+'</select></td><td><input id="cf_m'+i+'" type="number" min="0" step="any" value="'+(c.cap||'')+'" style="width:90px"></td><td><select id="cf_w'+i+'">'+op(WHENK,c.when||'pro')+'</select></td><td style="white-space:nowrap"><button type="button" class="s" data-a="cfgUp" data-i="'+i+'">&uarr;</button> <button type="button" class="s" data-a="cfgDown" data-i="'+i+'">&darr;</button> <button type="button" class="r" data-a="cfgDel" data-i="'+i+'">Remove</button></td></tr>');
- return '<div class="card"><h2>Salary structure setup</h2><p class="mut">Define the salary items your company uses, in the order they should appear on the payslip. <b>Earning</b> items are paid to the employee. <b>Employer contribution</b> items (like employer PF) are part of CTC but not paid out. <b>Employee deduction</b> items (like employee PF, LWF) are taken from the pay. An item can be a fixed amount you type for each employee, a % of CTC, a % of an earlier item (with an optional maximum), or the balance of CTC. Changes apply to employees whose salary you save afterwards; salaries already saved keep their items.</p>'+tbl(['Item name','Type','How calculated','Value (%)','% of which item','Max amount','When (deductions)',''],rows)+'<p class="row" style="margin-top:12px"><button type="button" class="s" data-a="cfgAdd">Add item</button><button type="button" class="s" data-a="cfgExample">Load example (Basic, HRA, SA, PF, LWF)</button><button type="button" data-a="cfgSave">Save salary structure</button></p><div class="err" id="er10"></div></div>'}
+let cfgDraft=null,cfgCo='',cfgSel='';
+const cfgS=()=>cfgDraft&&cfgDraft.find(x=>x.id===cfgSel);
+const cfgInit=()=>{if(cfgCo!==me.id){cfgDraft=null;cfgCo=me.id}
+ if(!cfgDraft){cfgDraft=getStructs().map(s=>({id:s.id,name:s.name,comps:s.comps.map(c=>Object.assign({},c))}));cfgSel=cfgDraft.length?cfgDraft[0].id:''}
+ if(!cfgS())cfgSel=cfgDraft.length?cfgDraft[0].id:''};
+const cfgSync=()=>{const S=cfgS();if(!S)return;const nm=$('cf_sname');if(nm)S.name=nm.value.trim();
+ S.comps.forEach((c,i)=>{const g=k=>$('cf_'+k+i);if(!g('n'))return;c.name=g('n').value.trim();c.kind=g('k').value;c.calc=g('c').value;c.val=parseFloat(g('v').value)||0;c.ref=g('r').value;c.cap=parseFloat(g('m').value)||0;c.when=g('w').value})};
+function cfgCard(){cfgInit();
+ const S=cfgS(),d=S?S.comps:[],op=(arr,cur)=>arr.map(x=>'<option value="'+x[0]+'"'+(cur===x[0]?' selected':'')+'>'+x[1]+'</option>').join('');
+ const rows=d.map((c,i)=>'<tr><td><input id="cf_n'+i+'" value="'+esc(c.name)+'" maxlength="40" style="min-width:140px"></td><td><select id="cf_k'+i+'" style="min-width:190px">'+op(Object.entries(CFGK),c.kind)+'</select></td><td><select id="cf_c'+i+'" style="min-width:210px">'+op(CALCK,c.calc)+'</select></td><td><input id="cf_v'+i+'" type="number" min="0" step="any" value="'+(c.val||'')+'" style="width:80px"></td><td><select id="cf_r'+i+'" style="min-width:130px"><option value="">-</option>'+d.slice(0,i).filter(y=>y.calc!=='balance').map(y=>'<option value="'+esc(y.id)+'"'+(c.ref===y.id?' selected':'')+'>'+esc(y.name)+'</option>').join('')+'</select></td><td><input id="cf_m'+i+'" type="number" min="0" step="any" value="'+(c.cap||'')+'" style="width:90px"></td><td><select id="cf_w'+i+'" style="min-width:190px">'+op(WHENK,c.when||'pro')+'</select></td><td style="white-space:nowrap"><button type="button" class="s" data-a="cfgUp" data-i="'+i+'">&uarr;</button> <button type="button" class="s" data-a="cfgDown" data-i="'+i+'">&darr;</button> <button type="button" class="r" data-a="cfgDel" data-i="'+i+'">Remove</button></td></tr>');
+ const used=S?SAL.filter(x=>x.comps&&(x.structId||'s1')===S.id).length:0;
+ return '<div class="card"><h2>Salary structure setup</h2><p class="mut">A salary structure is a list of salary items with their rules. Create one structure for each kind of employee, for example Staff, Manager or Contract, and choose the right one when you set an employee\'s salary. In each structure, <b>Earning</b> items are paid to the employee, <b>Employer contribution</b> items (like employer PF) are part of CTC but not paid out, and <b>Employee deduction</b> items (like employee PF, LWF) are taken from the pay. An item can be a fixed amount you type for each employee, a % of CTC, a % of an earlier item (with an optional maximum), or the balance of CTC. Salaries already saved keep their items when you change a structure.</p>'
+  +'<div class="tabs" style="margin:0 0 12px">'+cfgDraft.map(x=>'<button type="button" class="'+(x.id===cfgSel?'':'s')+'" data-a="cfgPick" data-i="'+esc(x.id)+'">'+esc(x.name||'Unnamed')+'</button>').join('')+'<button type="button" class="s" data-a="cfgNew">+ New structure</button></div>'
+  +(S?'<div class="row" style="margin-bottom:10px">'+fld('Structure name','cf_sname','text','maxlength="40" value="'+esc(S.name)+'"')+'</div>'+(used?'<p class="mut" style="margin:0 0 8px">'+used+' employee'+(used===1?' uses':'s use')+' this structure.</p>':'')+tbl(['Item name','Type','How calculated','Value (%)','% of which item','Max amount','When (deductions)',''],rows)+'<p class="row" style="margin-top:12px"><button type="button" class="s" data-a="cfgAdd">Add item</button><button type="button" class="s" data-a="cfgExample">Load example (Basic, HRA, SA, PF, LWF)</button><button type="button" class="s" data-a="cfgDup">Duplicate this structure</button><button type="button" class="r" data-a="cfgDelS">Delete this structure</button></p>':'<p class="mut">No salary structure yet. Click <b>+ New structure</b> to create the first one.</p>')
+  +'<p class="row" style="margin-top:8px"><button type="button" data-a="cfgSave">Save salary structures</button></p><div class="err" id="er10"></div></div>'}
 const inWords=n=>{n=Math.round(n);if(n<=0)return 'Zero';const a=['','One','Two','Three','Four','Five','Six','Seven','Eight','Nine','Ten','Eleven','Twelve','Thirteen','Fourteen','Fifteen','Sixteen','Seventeen','Eighteen','Nineteen'],b=['','','Twenty','Thirty','Forty','Fifty','Sixty','Seventy','Eighty','Ninety'];
  const two=x=>x<20?a[x]:b[Math.floor(x/10)]+(x%10?' '+a[x%10]:''),three=x=>(x>=100?a[Math.floor(x/100)]+' Hundred'+(x%100?' ':''):'')+(x%100?two(x%100):'');
  let s='';const cr=Math.floor(n/1e7);n%=1e7;const lk=Math.floor(n/1e5);n%=1e5;const th=Math.floor(n/1e3);n%=1e3;
@@ -498,32 +516,43 @@ function vLetAdmin(){const emps=CE().filter(x=>x.role==='employee'||x.role==='ma
 const vLet=()=>me.role==='admin'?vLetAdmin():vMyLet();
 """
 
-LET_ACTS = r""" salCalc(d){const cf=getCfg(),p=d.p;if(!cf)return;const mc=parseFloat($(p+'mctc').value);if(!(mc>0)){$(p+'sum').innerHTML='<span class="rj">Enter the monthly CTC first.</span>';return}
+LET_ACTS = r""" salCalc(d){const p=d.p,st=curStruct(p);if(!st)return;const cf=st.comps,mc=parseFloat($(p+'mctc').value);if(!(mc>0)){$(p+'sum').innerHTML='<span class="rj">Enter the monthly CTC first.</span>';return}
   const fx={};cf.forEach(c=>{const i=$(p+'sc_'+c.id);fx[c.id]=i?parseFloat(i.value)||0:0});const a=calcSal(cf,mc,fx);
   cf.forEach(c=>{const i=$(p+'sc_'+c.id);if(i)i.value=a[c.id]});salSum(p)},
- cfgAdd(){cfgSync();const nid=()=>{let n=0;cfgDraft.forEach(c=>{const m=/^c(\d+)$/.exec(c.id);if(m)n=Math.max(n,+m[1])});return 'c'+(n+1)};cfgDraft.push({id:nid(),name:'',kind:'earning',calc:'fixed',val:0,ref:'',cap:0,when:'pro'});render(1)},
- cfgDel(d){cfgSync();const c=cfgDraft[+d.i];if(!c)return;cfgDraft.splice(+d.i,1);cfgDraft.forEach(y=>{if(y.ref===c.id){y.ref='';if(y.calc==='pctcomp')y.calc='fixed'}});render(1)},
- cfgUp(d){cfgSync();const i=+d.i;if(i>0){const t=cfgDraft[i];cfgDraft[i]=cfgDraft[i-1];cfgDraft[i-1]=t}render(1)},
- cfgDown(d){cfgSync();const i=+d.i;if(i<cfgDraft.length-1){const t=cfgDraft[i];cfgDraft[i]=cfgDraft[i+1];cfgDraft[i+1]=t}render(1)},
- cfgExample(){if(cfgDraft&&cfgDraft.length&&!confirm('Replace the items below with the example?'))return;
-  cfgDraft=[{id:'c1',name:'Basic',kind:'earning',calc:'pctctc',val:50,ref:'',cap:0,when:'pro'},{id:'c2',name:'HRA',kind:'earning',calc:'pctcomp',val:50,ref:'c1',cap:0,when:'pro'},{id:'c3',name:'SA',kind:'earning',calc:'balance',val:0,ref:'',cap:0,when:'pro'},{id:'c4',name:'PF - employer',kind:'employer',calc:'pctcomp',val:12,ref:'c1',cap:1800,when:'pro'},{id:'c5',name:'PF - employee',kind:'deduction',calc:'pctcomp',val:12,ref:'c1',cap:1800,when:'pro'},{id:'c6',name:'LWF',kind:'deduction',calc:'fixed',val:0,ref:'',cap:0,when:'opt'}];render(1)},
- async cfgSave(){if(me.role!=='admin')return;cfgSync();const m=$('er10'),d=cfgDraft||[],seen={};
-  if(!d.length){if(!confirm('Remove the salary structure? New salaries will use the old fixed fields again.'))return;
-   try{if(CFG.some(x=>x.id==='C_'+me.id))await db.collection('paycfg').doc('C_'+me.id).delete();cfgDraft=null;note='Salary structure removed.';render(1)}catch(e){m.textContent=e.message}return}
-  for(let i=0;i<d.length;i++){const c=d[i];
-   if(!c.name){m.textContent='Row '+(i+1)+': enter an item name.';return}
-   if(seen[c.name.toLowerCase()]){m.textContent='The item name "'+c.name+'" is used twice.';return}seen[c.name.toLowerCase()]=1;
-   if(!CFGK[c.kind]){m.textContent=c.name+': choose a type.';return}
-   if(!CALCK.some(x=>x[0]===c.calc)){m.textContent=c.name+': choose how it is calculated.';return}
-   if((c.calc==='pctctc'||c.calc==='pctcomp')&&!(c.val>0&&c.val<=100)){m.textContent=c.name+': enter a percentage between 0 and 100.';return}
-   if(c.calc==='pctcomp'&&!d.slice(0,i).some(y=>y.id===c.ref&&y.calc!=='balance')){m.textContent=c.name+': choose an earlier item for the percentage. Move items up or down if needed.';return}
-   if(c.calc==='balance'&&c.kind!=='earning'){m.textContent=c.name+': only an Earning item can be the balance of CTC.';return}
-   if(c.cap<0){m.textContent=c.name+': the maximum cannot be negative.';return}}
-  if(d.filter(c=>c.calc==='balance').length>1){m.textContent='Only one item can be the balance of CTC.';return}
-  if(!d.some(c=>c.kind==='earning')){m.textContent='Add at least one Earning item.';return}
+ cfgPick(d){cfgSync();cfgSel=d.i;render(1)},
+ cfgNew(){cfgSync();let n=0;cfgDraft.forEach(x=>{const m=/^s(\d+)$/.exec(x.id);if(m)n=Math.max(n,+m[1])});const id='s'+(n+1);cfgDraft.push({id:id,name:'Structure '+(n+1),comps:[]});cfgSel=id;render(1)},
+ cfgDup(){cfgSync();const S=cfgS();if(!S)return;let n=0;cfgDraft.forEach(x=>{const m=/^s(\d+)$/.exec(x.id);if(m)n=Math.max(n,+m[1])});const id='s'+(n+1);cfgDraft.push({id:id,name:(S.name+' (copy)').slice(0,40),comps:S.comps.map(c=>Object.assign({},c))});cfgSel=id;render(1)},
+ cfgDelS(){cfgSync();const S=cfgS();if(!S)return;const used=SAL.filter(x=>x.comps&&(x.structId||'s1')===S.id).length;
+  if(!confirm('Delete the structure "'+S.name+'"?'+(used?' '+used+' employee'+(used===1?' uses':'s use')+' it. Their saved salaries stay as they are.':'')))return;
+  cfgDraft=cfgDraft.filter(x=>x.id!==S.id);render(1)},
+ cfgAdd(){cfgSync();const S=cfgS();if(!S)return;const nid=()=>{let n=0;S.comps.forEach(c=>{const m=/^c(\d+)$/.exec(c.id);if(m)n=Math.max(n,+m[1])});return 'c'+(n+1)};S.comps.push({id:nid(),name:'',kind:'earning',calc:'fixed',val:0,ref:'',cap:0,when:'pro'});render(1)},
+ cfgDel(d){cfgSync();const S=cfgS();if(!S)return;const c=S.comps[+d.i];if(!c)return;S.comps.splice(+d.i,1);S.comps.forEach(y=>{if(y.ref===c.id){y.ref='';if(y.calc==='pctcomp')y.calc='fixed'}});render(1)},
+ cfgUp(d){cfgSync();const S=cfgS();if(!S)return;const i=+d.i,a=S.comps;if(i>0){const t=a[i];a[i]=a[i-1];a[i-1]=t}render(1)},
+ cfgDown(d){cfgSync();const S=cfgS();if(!S)return;const i=+d.i,a=S.comps;if(i<a.length-1){const t=a[i];a[i]=a[i+1];a[i+1]=t}render(1)},
+ cfgExample(){cfgSync();const S=cfgS();if(!S)return;if(S.comps.length&&!confirm('Replace the items of this structure with the example?'))return;
+  S.comps=[{id:'c1',name:'Basic',kind:'earning',calc:'pctctc',val:50,ref:'',cap:0,when:'pro'},{id:'c2',name:'HRA',kind:'earning',calc:'pctcomp',val:50,ref:'c1',cap:0,when:'pro'},{id:'c3',name:'SA',kind:'earning',calc:'balance',val:0,ref:'',cap:0,when:'pro'},{id:'c4',name:'PF - employer',kind:'employer',calc:'pctcomp',val:12,ref:'c1',cap:1800,when:'pro'},{id:'c5',name:'PF - employee',kind:'deduction',calc:'pctcomp',val:12,ref:'c1',cap:1800,when:'pro'},{id:'c6',name:'LWF',kind:'deduction',calc:'fixed',val:0,ref:'',cap:0,when:'opt'}];render(1)},
+ async cfgSave(){if(me.role!=='admin')return;cfgSync();const m=$('er10'),D=cfgDraft||[],sn={};
+  const bad=(t,sid)=>{if(sid&&sid!==cfgSel){cfgSel=sid;render(1)}const e=$('er10');if(e)e.textContent=t};
+  if(!D.length){if(!confirm('Remove all salary structures? New salaries will use the old fixed fields again.'))return;
+   try{if(CFG.some(x=>x.id==='C_'+me.id))await db.collection('paycfg').doc('C_'+me.id).delete();cfgDraft=null;note='Salary structures removed.';render(1)}catch(e){m.textContent=e.message}return}
+  for(const S of D){const d=S.comps,seen={},pre='Structure "'+(S.name||'Unnamed')+'": ';
+   if(!S.name){return bad('Every structure needs a name. Enter a name for the structure shown.',S.id)}
+   if(sn[S.name.toLowerCase()]){return bad('The structure name "'+S.name+'" is used twice.',S.id)}sn[S.name.toLowerCase()]=1;
+   if(!d.length){return bad(pre+'add at least one item, or delete this structure.',S.id)}
+   for(let i=0;i<d.length;i++){const c=d[i];
+    if(!c.name){return bad(pre+'row '+(i+1)+': enter an item name.',S.id)}
+    if(seen[c.name.toLowerCase()]){return bad(pre+'the item name "'+c.name+'" is used twice.',S.id)}seen[c.name.toLowerCase()]=1;
+    if(!CFGK[c.kind]){return bad(pre+c.name+': choose a type.',S.id)}
+    if(!CALCK.some(x=>x[0]===c.calc)){return bad(pre+c.name+': choose how it is calculated.',S.id)}
+    if((c.calc==='pctctc'||c.calc==='pctcomp')&&!(c.val>0&&c.val<=100)){return bad(pre+c.name+': enter a percentage between 0 and 100.',S.id)}
+    if(c.calc==='pctcomp'&&!d.slice(0,i).some(y=>y.id===c.ref&&y.calc!=='balance')){return bad(pre+c.name+': choose an earlier item for the percentage. Move items up or down if needed.',S.id)}
+    if(c.calc==='balance'&&c.kind!=='earning'){return bad(pre+c.name+': only an Earning item can be the balance of CTC.',S.id)}
+    if(c.cap<0){return bad(pre+c.name+': the maximum cannot be negative.',S.id)}}
+   if(d.filter(c=>c.calc==='balance').length>1){return bad(pre+'only one item can be the balance of CTC.',S.id)}
+   if(!d.some(c=>c.kind==='earning')){return bad(pre+'add at least one Earning item.',S.id)}}
   m.textContent='Saving...';
-  try{await db.collection('paycfg').doc('C_'+me.id).set({kind:'cfg',co:me.id,comps:d.map(c=>({id:c.id,name:c.name,kind:c.kind,calc:c.calc,val:c.calc==='pctctc'||c.calc==='pctcomp'?c.val:0,ref:c.calc==='pctcomp'?c.ref:'',cap:c.calc==='balance'?0:(c.cap||0),when:c.kind==='deduction'?(c.when||'pro'):'pro'})),updated:new Date().toISOString(),by:me.id});
-   cfgDraft=null;note='Salary structure saved. Open an employee from Employees, then Edit, to set their salary.';render(1)}catch(e){m.textContent=e.message}},
+  try{await db.collection('paycfg').doc('C_'+me.id).set({kind:'cfg',co:me.id,structs:D.map(S=>({id:S.id,name:S.name,comps:S.comps.map(c=>({id:c.id,name:c.name,kind:c.kind,calc:c.calc,val:c.calc==='pctctc'||c.calc==='pctcomp'?c.val:0,ref:c.calc==='pctcomp'?c.ref:'',cap:c.calc==='balance'?0:(c.cap||0),when:c.kind==='deduction'?(c.when||'pro'):'pro'}))})),updated:new Date().toISOString(),by:me.id});
+   cfgDraft=null;note='Salary structures saved. Open an employee from Employees, then Edit, to choose a structure and set their salary.';render(1)}catch(e){m.textContent=e.message}},
  async saveTpl(d){if(me.role!=='admin')return;const m=$('er8'),el=$('tp_'+d.t),f=el&&el.files&&el.files[0];
   if(!f){m.textContent='Choose a Word (.docx) file first.';return}
   if(!/\.docx$/i.test(f.name)){m.textContent='Only Word (.docx) templates are supported. Save your file as .docx.';return}
@@ -674,7 +703,7 @@ def main():
         "<p><button data-a=\"login\">Log in</button> <button class=\"s\" data-a=\"showSetup\">First-time setup</button></p>")
     # server-side user management
     cut("  try{await db.collection('employees').doc(i).set({name:n,co:me.id,", " async resetPin(){",
-        "  const S=readSal('ns_');if(typeof S==='string')return er(S);\n  const P=readProf('npf_');if(typeof P==='string')return er(P);\n  const L=limitOf();if(L!=null&&activeCount()>=L)return er(limitMsg(L));\n  const m=await fn({action:'createEmployee',id:i,name:n,pin:p,role:$('nr').value,managerId:$('nm').value,dept:$('nd').value.trim(),branch:$('nb').value.trim(),joined:$('nj').value||ymd(new Date())});if(m)return er(m);if(S){try{await db.collection('salary').doc(i).set(salDoc(i,S))}catch(e){await loadAll();return er('Employee created, but the salary structure was not saved: '+e.message+' Open Edit to add it.')}}if(P){er('Employee created. Saving profile and documents...');try{await storeProf(i,P)}catch(e){await loadAll();return er('Employee created, but the profile or documents were not fully saved: '+e.message+' Open Profile to try again.')}}await loadAll();['ni','nn','nd','nb','np'].concat(SALF.map(f=>'ns_'+f[0]),(getCfg()||[]).map(c=>'ns_sc_'+c.id),['ns_mctc'],PROFIDS('npf_')).forEach(k=>{const el=$(k);if(el)el.value=''});er('Created '+i+'. Share the ID and PIN with the employee.'+(S?ctcNote(S):''))},\n")
+        "  const S=readSal('ns_');if(typeof S==='string')return er(S);\n  const P=readProf('npf_');if(typeof P==='string')return er(P);\n  const L=limitOf();if(L!=null&&activeCount()>=L)return er(limitMsg(L));\n  const m=await fn({action:'createEmployee',id:i,name:n,pin:p,role:$('nr').value,managerId:$('nm').value,dept:$('nd').value.trim(),branch:$('nb').value.trim(),joined:$('nj').value||ymd(new Date())});if(m)return er(m);if(S){try{await db.collection('salary').doc(i).set(salDoc(i,S))}catch(e){await loadAll();return er('Employee created, but the salary structure was not saved: '+e.message+' Open Edit to add it.')}}if(P){er('Employee created. Saving profile and documents...');try{await storeProf(i,P)}catch(e){await loadAll();return er('Employee created, but the profile or documents were not fully saved: '+e.message+' Open Profile to try again.')}}await loadAll();['ni','nn','nd','nb','np'].concat(SALF.map(f=>'ns_'+f[0]),getStructs().reduce((t,x)=>t.concat(x.comps.map(c=>'ns_sc_'+c.id)),[]),['ns_mctc'],PROFIDS('npf_')).forEach(k=>{const el=$(k);if(el)el.value=''});er('Created '+i+'. Share the ID and PIN with the employee.'+(S?ctcNote(S):''))},\n")
     cut("  try{await db.collection('employees').doc(i).update({pin:await hash(i,p)});pinMsg=", " async tog(d){",
         "  const m=await fn({action:'resetPin',id:i,pin:p});pinMsg=m?'Could not reset: '+m:'PIN reset for '+t.name+' ('+i+').';render(1)},\n")
     cut("  try{await db.collection('employees').doc(i).set({name:n,company:c,", " editRules(d){",
