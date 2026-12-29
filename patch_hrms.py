@@ -9,10 +9,10 @@ CDN = '<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/di
 NEW_INIT = r"""const SB_URL='https://yqxoqyexjgfesttjqjbo.supabase.co',SB_KEY='sb_publishable_Wi8UMz2YMBszf2CxYizRBQ_E9S5jugY';
 const sb=supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true}});
 const emailOf=i=>i.toLowerCase()+'@opssaathi.example.com',PW=p=>'ops-'+p;
-const COLS=['employees','attendance','leaves','holidays','salary','payroll','profile','letters','paycfg','birthdays'],KEY={employees:'e',attendance:'a',leaves:'l',holidays:'h',salary:'s',payroll:'p',profile:'f',letters:'t',paycfg:'c',birthdays:'b'};
-let SAL=[],PAY=[],PROF=[],LET=[],CFG=[],BDY=[];
-const SET={employees:x=>E=x,attendance:x=>A=x,leaves:x=>Lv=x,holidays:x=>H=x,salary:x=>SAL=x,payroll:x=>PAY=x,profile:x=>PROF=x,letters:x=>LET=x,paycfg:x=>CFG=x,birthdays:x=>BDY=x};
-let rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{},profile:{},letters:{},paycfg:{},birthdays:{}},authed=false,authReady=false,showSetup=false,chan=null;
+const COLS=['employees','attendance','leaves','holidays','salary','payroll','profile','letters','paycfg','birthdays','regs'],KEY={employees:'e',attendance:'a',leaves:'l',holidays:'h',salary:'s',payroll:'p',profile:'f',letters:'t',paycfg:'c',birthdays:'b',regs:'r'};
+let SAL=[],PAY=[],PROF=[],LET=[],CFG=[],BDY=[],REG=[],ARAW=[];
+const SET={employees:x=>E=x,attendance:x=>{ARAW=x;mergeA()},leaves:x=>Lv=x,holidays:x=>H=x,salary:x=>SAL=x,payroll:x=>PAY=x,profile:x=>PROF=x,letters:x=>LET=x,paycfg:x=>CFG=x,birthdays:x=>BDY=x,regs:x=>{REG=x;mergeA()}};
+let rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{},profile:{},letters:{},paycfg:{},birthdays:{},regs:{}},authed=false,authReady=false,showSetup=false,chan=null;
 const push=n=>{SET[n](Object.keys(rows[n]).map(id=>Object.assign({id},rows[n][id])));ld[KEY[n]]=1};
 async function loadAll(){for(const n of COLS){let from=0;const o={};for(;;){const r=await sb.from('hrms_docs').select('id,data').eq('coll',n).range(from,from+999);if(r.error)throw new Error(r.error.message);r.data.forEach(x=>o[x.id]=x.data);if(r.data.length<1000)break;from+=1000}rows[n]=o;push(n)}}
 function listen(){if(chan)return;chan=sb.channel('hrms').on('postgres_changes',{event:'*',schema:'public',table:'hrms_docs'},p=>{const r=p.eventType==='DELETE'?p.old:p.new;if(!r||!rows[r.coll])return;if(p.eventType==='DELETE')delete rows[r.coll][r.id];else rows[r.coll][r.id]=r.data;push(r.coll);render()}).subscribe()}
@@ -34,7 +34,7 @@ async function start(id){offlineMode=false;me={id};authed=true;ld={e:0,a:0,l:0,h
  try{await loadAll();applyQueueOverlay();listen();await offSave('');await syncPunches();await autoPayroll()}
  catch(e){if(isNet(e)&&offLoad(id)&&enterOffline(id,'')){note='No internet connection. You can still punch in and out; your punches will sync automatically.';render(1);return}
   note='Database error: '+(e.message||e);COLS.forEach(n=>ld[KEY[n]]=1)}render(1)}
-async function doLogout(){offlineMode=false;offlinePin='';me=null;authed=false;if(chan){try{sb.removeChannel(chan)}catch(e){}chan=null}try{await sb.auth.signOut()}catch(e){}rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{},profile:{},letters:{},paycfg:{},birthdays:{}};E=[];A=[];Lv=[];H=[];SAL=[];PAY=[];PROF=[];LET=[];CFG=[];BDY=[];ld={e:0,a:0,l:0,h:0}}
+async function doLogout(){offlineMode=false;offlinePin='';me=null;authed=false;if(chan){try{sb.removeChannel(chan)}catch(e){}chan=null}try{await sb.auth.signOut()}catch(e){}rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{},profile:{},letters:{},paycfg:{},birthdays:{},regs:{}};E=[];A=[];Lv=[];H=[];SAL=[];PAY=[];PROF=[];LET=[];CFG=[];BDY=[];REG=[];ARAW=[];ld={e:0,a:0,l:0,h:0}}
 const pinCard=()=>'<div class="card"><h2>Change my PIN</h2><div class="row">'+fld('New PIN (min 4)','cp_p','password')+'<div><button data-a="changePin">Change</button></div></div><div class="err" id="cp_m"></div></div>';
 (async()=>{
   $('root').addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.disabled)act[b.dataset.a](b.dataset)});
@@ -388,7 +388,7 @@ const bankBanner=f=>{if(!f)return '';
  return n.status==='Rejected'?'<p class="rj"><b>Your last bank details change was rejected.</b> Reason: '+esc(n.remark||'-')+'</p>':'<p class="ap"><b>Your bank details change was approved.</b></p>'};
 function bankReqCard(){if(me.role!=='admin')return '';const L=bankPending();
  return '<div class="card"><h2>Bank detail change requests ('+L.length+')</h2><p class="mut">Employees cannot change their bank details directly. Please confirm each request with the employee, then approve or reject it. Only approved details are used.</p>'+tbl(['Employee','Current (approved)','Requested','Requested on','Remark','Action'],L.map(x=>{const n=x.pendingBank;return '<tr><td>'+esc(nm(x.empId))+' ('+esc(x.empId)+')</td><td>'+bankTxt(x.bank)+'</td><td>'+bankTxt(n)+'</td><td>'+esc(n.at?new Date(n.at).toLocaleDateString('en-IN'):'')+'</td><td><input id="bk_'+esc(x.empId)+'" style="min-width:140px"></td><td><button class="g" data-a="bankDec" data-i="'+esc(x.empId)+'" data-s="Approved">Approve</button> <button class="r" data-a="bankDec" data-i="'+esc(x.empId)+'" data-s="Rejected">Reject</button></td></tr>'}))+'</div>'}
-const vApprAll=()=>bankReqCard()+vAppr();
+const vApprAll=()=>{const h=vAppr(),i=h.indexOf('<div class="card"><h2>Recent decisions');return bankReqCard()+(i<0?h+regPendCard():h.slice(0,i)+regPendCard()+h.slice(i))+regDoneCard()};
 """
 
 OFFLINE_JS = r"""let offlineMode=false,offlinePin='',syncing=false,reconnecting=false;
@@ -407,7 +407,7 @@ async function offSave(pin){try{const x=emp(me.id);if(!x||x.role==='superadmin')
  localStorage.setItem(offKey(x.id),JSON.stringify(o))}catch(e){}}
 function applyQueueOverlay(){if(!me)return;let ch=false;qLoad().forEach(it=>{if(it.t==='in'){if(!rows.attendance[it.id]){rows.attendance[it.id]=Object.assign({},it.data);ch=true}}else{const r=rows.attendance[it.id];if(r&&!r.out){rows.attendance[it.id]=Object.assign({},r,it.patch);ch=true}}});if(ch)push('attendance')}
 function enterOffline(id,pin){const o=offLoad(id);if(!o||!o.me||!offAllowed(o))return false;
- rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{},profile:{},letters:{},paycfg:{},birthdays:{}};E=[];A=[];Lv=[];H=[];SAL=[];PAY=[];PROF=[];LET=[];CFG=[];BDY=[];
+ rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{},profile:{},letters:{},paycfg:{},birthdays:{},regs:{}};E=[];A=[];Lv=[];H=[];SAL=[];PAY=[];PROF=[];LET=[];CFG=[];BDY=[];REG=[];ARAW=[];
  const t=ymd(new Date());if(o.today&&o.today.date===t)rows.attendance[id+'_'+t]=o.today.rec;
  E=[o.adm,o.me].filter((x,i,a)=>x&&a.findIndex(y=>y.id===x.id)===i);me=o.me;offlineMode=true;offlinePin=pin||'';authed=true;ld={e:1,a:1,l:1,h:1,s:1,p:1,f:1};applyQueueOverlay();push('attendance');return true}
 async function offlineLogin(i,p){const o=offLoad(i);if(!o||!o.hash)return er('No saved login for this ID on this device. Offline login only works if your company has offline punching enabled and you have logged in on this device before, while online.');
@@ -635,7 +635,7 @@ function calCard(){const t=ymd(new Date()),j=(me.joined||me.created||'').slice(0
  let rows='',cells='';for(let i=0;i<first;i++)cells+='<td></td>';
  for(let i=1;i<=D;i++){const d=ym+'-'+pad(i),f=calInfo(me,d,t),a=A.find(x=>x.id===me.id+'_'+d);
   if(f){if(f.k==='p')c.p+=1;else if(f.k==='hd'){c.p+=.5;c.a+=.5}else if(f.k==='hl'){c.l+=.5;c.a+=.5}else if(f.k==='a')c.a+=1;else if(f.k==='l')c.l+=1;else if(f.k==='wo')c.wo+=1;else if(f.k==='hol')c.hol+=1}
-  const ttl=fd(d)+(f&&f.s?' - '+f.s:'')+(a&&a.in?' | In '+tm(a.in)+(a.out?', Out '+tm(a.out):''):'');
+  const ttl=fd(d)+(f&&f.s?' - '+f.s:'')+(a&&a.in?' | In '+tm(a.in)+(a.out?', Out '+tm(a.out):''):'')+(a&&a.reg?' | Regularized':'');
   cells+='<td class="'+(d===t?'tod':'')+'" title="'+esc(ttl)+'"><span class="cd">'+i+'</span>'+(f?'<span class="cb k_'+f.c+'">'+f.b+'</span>':'')+'</td>';
   if((first+i)%7===0||i===D){if(i===D)for(let z=(first+i)%7;z>0&&z<7;z++)cells+='<td></td>';rows+='<tr>'+cells+'</tr>';cells=''}}
  return '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px"><h2 style="margin:0">Calendar</h2><div style="width:190px"><select id="calm" aria-label="Month">'+ms.map(v=>'<option value="'+v+'"'+(v===ym?' selected':'')+'>'+MONTHN[+v.slice(5)-1]+' '+v.slice(0,4)+'</option>').join('')+'</select></div></div>'
@@ -649,7 +649,49 @@ function bdayCard(){const now=new Date(),t0=new Date(now.getFullYear(),now.getMo
   if(n&&n.diff<=7)L.push({id:x.id,name:x.name,d:n.d,diff:n.diff})});
  L.sort((a,b)=>a.diff-b.diff||String(a.name).localeCompare(String(b.name)));
  return '<div class="card"><h2>Upcoming birthdays <span class="mut">(next 7 days)</span></h2>'+(L.length?L.map(b=>'<div class="bi"><span class="bn">'+esc(b.name)+(b.id===me.id?' (You)':'')+'</span><span class="mut">'+esc(b.d.toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'}))+'</span><span class="cb bt '+(b.diff===0?'k_g':'k_p')+'">'+(b.diff===0?'Today':b.diff===1?'Tomorrow':'in '+b.diff+' days')+'</span></div>').join(''):'<p class="mut" style="margin:0">No birthdays in the next 7 days.</p>')+'</div>'}
-function vDayCal(){const h=vDay(),i=h.indexOf('<div class="card"><h2>Last 31 records'),k=i<0?h.length:i;return h.slice(0,k)+calCard()+h.slice(k)+bdayCard()}
+function vDayCal(){const h=vDay(),i=h.indexOf('<div class="card"><h2>Last 31 records'),k=i<0?h.length:i;return h.slice(0,k)+calCard()+regCard()+h.slice(k)+bdayCard()}
+"""
+
+REG_JS = r"""const regLimitOf=e=>{const a=emp(coOf(e)),n=a&&a.regLimit!=null?parseInt(a.regLimit,10):0;return isNaN(n)||n<0?0:n};
+const regTxt=()=>{const n=regLimitOf(me);return n>0?n+' day'+(n===1?'':'s')+' per employee per month':'Not enabled (set by the Super Admin)'};
+const regIso=(d,t)=>new Date(d+'T'+(t||'00:00')+':00').toISOString();
+function mergeA(){const ids={},v=REG.filter(x=>x.status==='Approved'&&x.date&&x.empId).map(x=>{const id=x.empId+'_'+x.date;ids[id]=1;return {id:id,empId:x.empId,date:x.date,in:regIso(x.date,x.inTime),out:regIso(x.date,x.outTime),reg:true,regBy:x.by||''}});A=ARAW.filter(a=>!ids[a.id]).concat(v)}
+const regUsed=(id,ym)=>REG.filter(x=>x.empId===id&&(x.date||'').slice(0,7)===ym&&(x.status==='Pending'||x.status==='Approved')).length;
+const regHrs=x=>{const a=(x.inTime||'0:0').split(':'),b=(x.outTime||'0:0').split(':');return Math.max(0,((+b[0])*60+(+b[1])-((+a[0])*60+(+a[1])))/60)};
+const regT=s=>{if(!s)return '';const p=s.split(':');let h=+p[0];const ap=h>=12?'pm':'am';h=h%12||12;return pad(h)+':'+p[1]+' '+ap};
+function regCard(){if(me.role==='admin'||me.role==='superadmin')return '';
+ const lim=regLimitOf(me),now=new Date(),max=ymd(new Date(now.getFullYear(),now.getMonth(),now.getDate()-1)),min0=ymd(new Date(now.getFullYear(),now.getMonth()-1,1)),jn=me.joined||me.created||'',min=jn&&jn>min0?jn:min0,cur=ymd(now).slice(0,7),
+  mine=REG.filter(x=>x.empId===me.id).sort((a,b)=>b.date.localeCompare(a.date)||String(b.applied).localeCompare(String(a.applied))).slice(0,15),used=regUsed(me.id,cur),head='<div class="card"><h2>Regularize attendance</h2>';
+ if(lim<=0)return head+'<p class="mut" style="margin:0">Attendance regularization is not enabled for your company. Please contact your Admin.</p></div>';
+ return head+'<p class="mut">Forgot to punch, punched late, or left without punching out? Send the correct times for a past day and your approver will accept or reject it. Your company allows <b>'+lim+'</b> regularization day'+(lim===1?'':'s')+' per month. This month: <b>'+used+' of '+lim+'</b> used (pending and approved requests count, rejected ones do not). You can regularize days from last month and this month, up to yesterday. Weekly offs and holidays need no regularization.</p>'
+  +'<div class="row">'+fld('Date','rg_d','date','min="'+min+'" max="'+max+'"')+fld('In time','rg_i','time','value="09:00"')+fld('Out time','rg_o','time','value="18:00"')+fld('Reason','rg_r','text','maxlength="120"')+'<div><button data-a="regSubmit">Send request</button></div></div><div class="err" id="rg_m"></div>'
+  +(mine.length?'<h3 style="margin:14px 0 6px;font-size:15px">My regularization requests</h3>'+tbl(['Date','In','Out','Reason','Status','Remark',''],mine.map(x=>'<tr><td>'+esc(fd(x.date))+'</td><td>'+esc(regT(x.inTime))+'</td><td>'+esc(regT(x.outTime))+'</td><td>'+esc(x.reason||'')+'</td><td>'+st(x.status)+'</td><td>'+esc(x.remark||'')+'</td><td>'+(x.status==='Pending'?'<button class="s" data-a="regCancel" data-i="'+esc(x.id)+'">Cancel</button>':'')+'</td></tr>')):'')+'</div>'}
+const regOn=()=>regLimitOf(me)>0||REG.some(mine_);
+function regPendCard(){if(!regOn())return '';const pend=REG.filter(mine_).filter(x=>x.status==='Pending').sort((a,b)=>String(a.applied).localeCompare(String(b.applied)));
+ return '<div class="card"><h2>Attendance regularization requests ('+pend.length+')</h2><p class="mut">The employee asks you to correct a past day. If you approve, the requested in and out times replace that day\'s punches, and the usual attendance rules (full day, half day, short leave) are applied to them.</p>'+tbl(['Employee','Date','Requested in / out','Hours','Existing punches','Reason','Used (month)','Remark','Action'],pend.map(x=>{const o=ARAW.find(a=>a.id===x.empId+'_'+x.date);return '<tr><td>'+esc(nm(x.empId))+' ('+esc(x.empId)+')</td><td>'+esc(fd(x.date))+'</td><td>'+esc(regT(x.inTime))+' - '+esc(regT(x.outTime))+'</td><td>'+regHrs(x).toFixed(2)+'</td><td>'+(o?esc(tm(o.in)||'-')+' - '+esc(tm(o.out)||'-'):'<span class="mut">No punches</span>')+'</td><td>'+esc(x.reason||'')+'</td><td>'+regUsed(x.empId,(x.date||'').slice(0,7))+' of '+regLimitOf(emp(x.empId)||me)+'</td><td><input id="rr_'+esc(x.id)+'" style="min-width:140px"></td><td><button class="g" data-a="regDec" data-i="'+esc(x.id)+'" data-s="Approved">Approve</button> <button class="r" data-a="regDec" data-i="'+esc(x.id)+'" data-s="Rejected">Reject</button></td></tr>'}))+'</div>'}
+function regDoneCard(){if(!regOn())return '';const done=REG.filter(mine_).filter(x=>x.status!=='Pending').sort((a,b)=>String(b.decidedOn||'').localeCompare(String(a.decidedOn||''))).slice(0,25);
+ return '<div class="card"><h2>Recent regularization decisions</h2>'+tbl(['Employee','Date','In','Out','Status','Remark'],done.map(x=>'<tr><td>'+esc(nm(x.empId))+'</td><td>'+esc(fd(x.date))+'</td><td>'+esc(regT(x.inTime))+'</td><td>'+esc(regT(x.outTime))+'</td><td>'+st(x.status)+'</td><td>'+esc(x.remark||'')+'</td></tr>'))+'</div>'}
+"""
+
+REG_ACTS = r""" async regSubmit(){if(me.role==='admin'||me.role==='superadmin')return;const m=$('rg_m'),d=$('rg_d').value,i=$('rg_i').value,o=$('rg_o').value,r=$('rg_r').value.trim(),lim=regLimitOf(me);
+  if(lim<=0){m.textContent='Attendance regularization is not enabled for your company.';return}
+  const now=new Date(),max=ymd(new Date(now.getFullYear(),now.getMonth(),now.getDate()-1)),min=ymd(new Date(now.getFullYear(),now.getMonth()-1,1));
+  if(!d){m.textContent='Choose the date to regularize.';return}
+  if(d>max){m.textContent='You can regularize only past days, up to yesterday.';return}
+  if(d<min){m.textContent='You can regularize only days from last month and this month.';return}
+  const j=me.joined||me.created;if(j&&d<j){m.textContent='This date is before your joining date.';return}
+  if(!i||!o){m.textContent='Enter both the in time and the out time.';return}
+  if(o<=i){m.textContent='The out time must be after the in time.';return}
+  if(!r){m.textContent='Please enter a short reason.';return}
+  if(RU(me).weeklyOff.includes(new Date(d+'T00:00:00').getDay())||hol(coOf(me),d)){m.textContent='That day is a weekly off or a holiday, so no regularization is needed.';return}
+  const id=me.id+'_'+d,ex=REG.find(x=>x.id===id);
+  if(ex&&ex.status!=='Rejected'){m.textContent='You already have a '+ex.status.toLowerCase()+' request for this date.';return}
+  if(regUsed(me.id,d.slice(0,7))>=lim){m.textContent='You have already used all '+lim+' regularization day'+(lim===1?'':'s')+' for '+new Date(d+'T00:00:00').toLocaleString('en-IN',{month:'long',year:'numeric'})+'.';return}
+  m.textContent='Sending...';
+  try{await db.collection('regs').doc(id).set({empId:me.id,co:coOf(me),date:d,inTime:i,outTime:o,reason:r,status:'Pending',applied:new Date().toISOString(),by:'',remark:'',decidedOn:''});note='Regularization request sent for '+fd(d)+'. Your approver will review it.';render(1)}catch(e){m.textContent=e.message}},
+ async regCancel(d){const x=REG.find(y=>y.id===d.i);if(!x||x.empId!==me.id||x.status!=='Pending')return;try{await db.collection('regs').doc(d.i).delete();note='Request cancelled.';render(1)}catch(e){note=e.message;render(1)}},
+ async regDec(d){const x=REG.find(y=>y.id===d.i);if(!x||x.empId===me.id||!mine_(x)||x.status!=='Pending')return;
+  try{await db.collection('regs').doc(d.i).update({status:d.s,by:me.id,remark:($('rr_'+d.i)||{value:''}).value.trim(),decidedOn:new Date().toISOString()});note='Regularization '+d.s.toLowerCase()+' for '+nm(x.empId)+'.';render(1)}catch(e){note=e.message;render(1)}},
 """
 
 SW_JS = r"""const V='hrms-__V__';
@@ -691,11 +733,11 @@ def main():
         s = s[:i] + new + s[j:]
 
     rep('<script>\nconst LOGO=', CDN)
-    cut("(async()=>{\n  try{db=await claude.use('db')}", 'function render(f){', NEW_INIT + PAY_JS + PROF_JS + OFFLINE_JS + LET_JS + CAL_JS)
+    cut("(async()=>{\n  try{db=await claude.use('db')}", 'function render(f){', NEW_INIT + PAY_JS + PROF_JS + OFFLINE_JS + LET_JS + CAL_JS + REG_JS)
     cut('  if(!(ld.e&&ld.a&&ld.l&&ld.h)){R.innerHTML=', '  const SA=me.role===', NEW_GATE)
     rep("hol:vHol}[tab])();", "hol:vHol}[tab])()+pinCard();")
     rep("({day:vDay,leave:vLeave", "({day:vDayCal,leave:vLeave")
-    cut(' async setup(){', " tab(d){tab=d.t", NEW_ACTS + LET_ACTS)
+    cut(' async setup(){', " tab(d){tab=d.t", NEW_ACTS + LET_ACTS + REG_ACTS)
     # setup + login screens
     rep("fld('PIN (min 4 digits)','sp','password')+'</div><p><button data-a=\"setup\">Create Super Admin</button></p>",
         "fld('PIN (min 4 digits)','sp','password')+fld('Setup key','sk','password')+'</div><p><button data-a=\"setup\">Create Super Admin</button> <button class=\"s\" data-a=\"hideSetup\">Back</button></p>")
@@ -707,7 +749,7 @@ def main():
     cut("  try{await db.collection('employees').doc(i).update({pin:await hash(i,p)});pinMsg=", " async tog(d){",
         "  const m=await fn({action:'resetPin',id:i,pin:p});pinMsg=m?'Could not reset: '+m:'PIN reset for '+t.name+' ('+i+').';render(1)},\n")
     cut("  try{await db.collection('employees').doc(i).set({name:n,company:c,", " editRules(d){",
-        "  const mv=$('sa_m').value.trim(),mx=mv===''?null:parseInt(mv,10);if(mx!==null&&(isNaN(mx)||mx<0))return er('Employee limit must be 0 or more, or blank for no limit.');\n  const m=await fn({action:'createAdmin',id:i,company:c,name:n,pin:p,rules:R,maxEmployees:mx});if(m)return er(m);await loadAll();['sa_i','sa_c','sa_n','sa_p'].forEach(k=>$(k).value='');er('Admin '+i+' created for '+c+'.')},\n")
+        "  const mv=$('sa_m').value.trim(),mx=mv===''?null:parseInt(mv,10);if(mx!==null&&(isNaN(mx)||mx<0))return er('Employee limit must be 0 or more, or blank for no limit.');\n  const rs0=($('sa_r').value||'0').trim(),rg0=rs0===''?0:parseInt(rs0,10);if(isNaN(rg0)||rg0<0||rg0>31)return er('Regularization days must be between 0 and 31.');const m=await fn({action:'createAdmin',id:i,company:c,name:n,pin:p,rules:R,maxEmployees:mx});if(m)return er(m);await loadAll();if(rg0>0){try{await db.collection('employees').doc(i).update({regLimit:rg0})}catch(e){}}['sa_i','sa_c','sa_n','sa_p'].forEach(k=>$(k).value='');er('Admin '+i+' created for '+c+'.')},\n")
     cut("  try{await db.collection('employees').doc(i).update({pin:await hash(i,p)});$('sa_rp')", " hy(d){",
         "  const r=await fn({action:'resetPin',id:i,pin:p});if(r){m.textContent=r;return}$('sa_rp').value='';m.textContent='PIN reset for '+i+'.'},\n")
     # ---- new look (colours, cards, buttons, tables) ----
@@ -725,6 +767,17 @@ def main():
         "if(x.active===false){const L=limitOf();if(L!=null&&activeCount()>=L){note=limitMsg(L);render(1);return}}try{await db.collection('employees').doc(d.i).update({active:x.active===false})}catch(e){note=e.message;render(1)}},")
     rep("try{await db.collection('employees').doc(editCo).update({rules:R,company:c});editCo='';render(1)}catch(e){m.textContent=e.message}},",
         "const mv=$('ec_m').value.trim(),mx=mv===''?null:parseInt(mv,10);if(mx!==null&&(isNaN(mx)||mx<0)){m.textContent='Employee limit must be 0 or more, or blank for no limit.';return}\n  try{await db.collection('employees').doc(editCo).update({rules:R,company:c,maxEmployees:mx});editCo='';render(1)}catch(e){m.textContent=e.message}},")
+    # ---- attendance regularization: days per employee per month, set by the Super Admin per company ----
+    rep("""fld('Max active employees (blank = no limit)','sa_m','number','min="0" step="1"')""",
+        """fld('Max active employees (blank = no limit)','sa_m','number','min="0" step="1"')+fld('Regularization days per employee per month (0 = not allowed)','sa_r','number','min="0" max="31" step="1" value="0"')""")
+    rep("""fld('Max active employees (blank = no limit)','ec_m','number','min="0" step="1" value="'+(ed.maxEmployees==null?'':ed.maxEmployees)+'"')""",
+        """fld('Max active employees (blank = no limit)','ec_m','number','min="0" step="1" value="'+(ed.maxEmployees==null?'':ed.maxEmployees)+'"')+fld('Regularization days per employee per month (0 = not allowed)','ec_r','number','min="0" max="31" step="1" value="'+(ed.regLimit==null?0:ed.regLimit)+'"')""")
+    rep("'Employee limit','Punching','Status',''","'Employee limit','Punching','Regularization / month','Status',''")
+    rep("""(x.rules&&x.rules.punchMode==='both'?'Online + offline':'Online only')+'</td>""",
+        """(x.rules&&x.rules.punchMode==='both'?'Online + offline':'Online only')+'</td><td>'+(x.regLimit>0?x.regLimit+' day'+(x.regLimit===1?'':'s'):'Not allowed')+'</td>""")
+    rep("""\n  try{await db.collection('employees').doc(editCo).update({rules:R,company:c,maxEmployees:mx});""",
+        """\n  const rgs=($('ec_r').value||'0').trim(),rgv=rgs===''?0:parseInt(rgs,10);if(isNaN(rgv)||rgv<0||rgv>31){m.textContent='Regularization days must be between 0 and 31.';return}\n  try{await db.collection('employees').doc(editCo).update({rules:R,company:c,maxEmployees:mx,regLimit:rgv});""")
+    rep("""'+limitTxt()+'</p></div>""","""'+limitTxt()+'</p><p class="mut"><b>Attendance regularization:</b> '+regTxt()+'</p></div>""")
     # ---- profile / documents: do not wipe a half-filled form ----
     rep("if(!f&&/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)){dirty=1;return}",
         "if(!f&&(/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)||formBusy())){dirty=1;return}")
