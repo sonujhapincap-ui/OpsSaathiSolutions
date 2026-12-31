@@ -9,13 +9,13 @@ CDN = '<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/di
 NEW_INIT = r"""const SB_URL='https://yqxoqyexjgfesttjqjbo.supabase.co',SB_KEY='sb_publishable_Wi8UMz2YMBszf2CxYizRBQ_E9S5jugY';
 const sb=supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true}});
 const emailOf=i=>i.toLowerCase()+'@opssaathi.example.com',PW=p=>'ops-'+p;
-const COLS=['employees','attendance','leaves','holidays','salary','payroll','profile','letters','paycfg','birthdays','regs'],KEY={employees:'e',attendance:'a',leaves:'l',holidays:'h',salary:'s',payroll:'p',profile:'f',letters:'t',paycfg:'c',birthdays:'b',regs:'r'};
-let SAL=[],PAY=[],PROF=[],LET=[],CFG=[],BDY=[],REG=[],ARAW=[];
-const SET={employees:x=>E=x,attendance:x=>{ARAW=x;mergeA()},leaves:x=>Lv=x,holidays:x=>H=x,salary:x=>SAL=x,payroll:x=>PAY=x,profile:x=>PROF=x,letters:x=>LET=x,paycfg:x=>CFG=x,birthdays:x=>BDY=x,regs:x=>{REG=x;mergeA()}};
-let rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{},profile:{},letters:{},paycfg:{},birthdays:{},regs:{}},authed=false,authReady=false,showSetup=false,chan=null;
+const COLS=['employees','attendance','leaves','holidays','salary','payroll','profile','letters','paycfg','birthdays','regs','chats'],KEY={employees:'e',attendance:'a',leaves:'l',holidays:'h',salary:'s',payroll:'p',profile:'f',letters:'t',paycfg:'c',birthdays:'b',regs:'r',chats:'m'};
+let SAL=[],PAY=[],PROF=[],LET=[],CFG=[],BDY=[],REG=[],ARAW=[],CHAT=[];
+const SET={employees:x=>E=x,attendance:x=>{ARAW=x;mergeA()},leaves:x=>Lv=x,holidays:x=>H=x,salary:x=>SAL=x,payroll:x=>PAY=x,profile:x=>PROF=x,letters:x=>LET=x,paycfg:x=>CFG=x,birthdays:x=>BDY=x,regs:x=>{REG=x;mergeA()},chats:x=>CHAT=x};
+let rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{},profile:{},letters:{},paycfg:{},birthdays:{},regs:{},chats:{}},authed=false,authReady=false,showSetup=false,chan=null;
 const push=n=>{SET[n](Object.keys(rows[n]).map(id=>Object.assign({id},rows[n][id])));ld[KEY[n]]=1};
-async function loadAll(){for(const n of COLS){let from=0;const o={};for(;;){const r=await sb.from('hrms_docs').select('id,data').eq('coll',n).range(from,from+999);if(r.error)throw new Error(r.error.message);r.data.forEach(x=>o[x.id]=x.data);if(r.data.length<1000)break;from+=1000}rows[n]=o;push(n)}}
-function listen(){if(chan)return;chan=sb.channel('hrms').on('postgres_changes',{event:'*',schema:'public',table:'hrms_docs'},p=>{const r=p.eventType==='DELETE'?p.old:p.new;if(!r||!rows[r.coll])return;if(p.eventType==='DELETE')delete rows[r.coll][r.id];else rows[r.coll][r.id]=r.data;push(r.coll);render()}).subscribe()}
+async function loadAll(){for(const n of COLS){let from=0;const o={};for(;;){let q=sb.from('hrms_docs').select('id,data').eq('coll',n);if(n==='chats')q=q.or('updated_at.gte.'+new Date(Date.now()-30*864e5).toISOString()+',id.like.CFG_*');const r=await q.range(from,from+999);if(r.error)throw new Error(r.error.message);r.data.forEach(x=>o[x.id]=x.data);if(r.data.length<1000)break;from+=1000}rows[n]=o;push(n)}}
+function listen(){if(chan)return;chan=sb.channel('hrms').on('postgres_changes',{event:'*',schema:'public',table:'hrms_docs'},p=>{const r=p.eventType==='DELETE'?p.old:p.new;if(!r||!rows[r.coll])return;if(p.eventType==='DELETE')delete rows[r.coll][r.id];else rows[r.coll][r.id]=r.data;push(r.coll);if(r.coll==='chats'&&chatLive())return;render()}).subscribe()}
 const wr=(n,id)=>({
  async set(d){const r=await sb.from('hrms_docs').upsert({coll:n,id,data:d},{onConflict:'coll,id'});if(r.error)throw new Error(r.error.message);rows[n][id]=d;push(n);render()},
  async update(d){const nd=Object.assign({},rows[n][id]||{},d),r=await sb.from('hrms_docs').update({data:nd}).eq('coll',n).eq('id',id).select('id');if(r.error)throw new Error(r.error.message);if(!r.data||!r.data.length)throw new Error('Not permitted or record not found.');rows[n][id]=nd;push(n);render()},
@@ -34,12 +34,13 @@ async function start(id){offlineMode=false;me={id};authed=true;ld={e:0,a:0,l:0,h
  try{await loadAll();applyQueueOverlay();listen();await offSave('');await syncPunches();await autoPayroll()}
  catch(e){if(isNet(e)&&offLoad(id)&&enterOffline(id,'')){note='No internet connection. You can still punch in and out; your punches will sync automatically.';render(1);return}
   note='Database error: '+(e.message||e);COLS.forEach(n=>ld[KEY[n]]=1)}render(1)}
-async function doLogout(){offlineMode=false;offlinePin='';me=null;authed=false;if(chan){try{sb.removeChannel(chan)}catch(e){}chan=null}try{await sb.auth.signOut()}catch(e){}rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{},profile:{},letters:{},paycfg:{},birthdays:{},regs:{}};E=[];A=[];Lv=[];H=[];SAL=[];PAY=[];PROF=[];LET=[];CFG=[];BDY=[];REG=[];ARAW=[];ld={e:0,a:0,l:0,h:0}}
+async function doLogout(){offlineMode=false;offlinePin='';me=null;authed=false;if(chan){try{sb.removeChannel(chan)}catch(e){}chan=null}try{await sb.auth.signOut()}catch(e){}rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{},profile:{},letters:{},paycfg:{},birthdays:{},regs:{},chats:{}};E=[];A=[];Lv=[];H=[];SAL=[];PAY=[];PROF=[];LET=[];CFG=[];BDY=[];REG=[];ARAW=[];CHAT=[];ld={e:0,a:0,l:0,h:0}}
 const pinCard=()=>'<div class="card"><h2>Change my PIN</h2><div class="row">'+fld('New PIN (min 4)','cp_p','password')+'<div><button data-a="changePin">Change</button></div></div><div class="err" id="cp_m"></div></div>';
 (async()=>{
   $('root').addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.disabled)act[b.dataset.a](b.dataset)});
   $('root').addEventListener('change',e=>{if(e.target.id==='calm'){calMonth=e.target.value;render(1)}else if(/^(ns_|es_)st$/.test(e.target.id||''))salSwitch(e.target.id.slice(0,3))});
-  $('root').addEventListener('input',e=>{const m=/^(ns_|es_)(mctc|sc_)/.exec(e.target.id||'');if(m)salSum(m[1])});
+  $('root').addEventListener('keydown',e=>{if(e.target.id==='chatin'&&e.key==='Enter'&&!e.shiftKey){e.preventDefault();act.chatSend({})}});
+  $('root').addEventListener('input',e=>{if(e.target.id==='chatq'){const l=$('chatlist');if(l)l.innerHTML=chatListHtml(e.target.value)}{const m=/^(ns_|es_)(mctc|sc_)/.exec(e.target.id||'');if(m)salSum(m[1])}});
   $('root').addEventListener('focusout',()=>setTimeout(()=>{if(dirty&&!formBusy()&&!/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))render(1)},50));
   sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'&&authed)setTimeout(()=>doLogout().then(()=>render(1)),0)});
   try{const s=(await sb.auth.getSession()).data.session;if(s&&s.user&&s.user.email){authReady=true;await start(s.user.email.split('@')[0].toUpperCase());return}}catch(e){}
@@ -407,7 +408,7 @@ async function offSave(pin){try{const x=emp(me.id);if(!x||x.role==='superadmin')
  localStorage.setItem(offKey(x.id),JSON.stringify(o))}catch(e){}}
 function applyQueueOverlay(){if(!me)return;let ch=false;qLoad().forEach(it=>{if(it.t==='in'){if(!rows.attendance[it.id]){rows.attendance[it.id]=Object.assign({},it.data);ch=true}}else{const r=rows.attendance[it.id];if(r&&!r.out){rows.attendance[it.id]=Object.assign({},r,it.patch);ch=true}}});if(ch)push('attendance')}
 function enterOffline(id,pin){const o=offLoad(id);if(!o||!o.me||!offAllowed(o))return false;
- rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{},profile:{},letters:{},paycfg:{},birthdays:{},regs:{}};E=[];A=[];Lv=[];H=[];SAL=[];PAY=[];PROF=[];LET=[];CFG=[];BDY=[];REG=[];ARAW=[];
+ rows={employees:{},attendance:{},leaves:{},holidays:{},salary:{},payroll:{},profile:{},letters:{},paycfg:{},birthdays:{},regs:{},chats:{}};E=[];A=[];Lv=[];H=[];SAL=[];PAY=[];PROF=[];LET=[];CFG=[];BDY=[];REG=[];ARAW=[];CHAT=[];
  const t=ymd(new Date());if(o.today&&o.today.date===t)rows.attendance[id+'_'+t]=o.today.rec;
  E=[o.adm,o.me].filter((x,i,a)=>x&&a.findIndex(y=>y.id===x.id)===i);me=o.me;offlineMode=true;offlinePin=pin||'';authed=true;ld={e:1,a:1,l:1,h:1,s:1,p:1,f:1};applyQueueOverlay();push('attendance');return true}
 async function offlineLogin(i,p){const o=offLoad(i);if(!o||!o.hash)return er('No saved login for this ID on this device. Offline login only works if your company has offline punching enabled and you have logged in on this device before, while online.');
@@ -694,6 +695,75 @@ REG_ACTS = r""" async regSubmit(){if(me.role==='admin'||me.role==='superadmin')r
   try{await db.collection('regs').doc(d.i).update({status:d.s,by:me.id,remark:($('rr_'+d.i)||{value:''}).value.trim(),decidedOn:new Date().toISOString()});note='Regularization '+d.s.toLowerCase()+' for '+nm(x.empId)+'.';render(1)}catch(e){note=e.message;render(1)}},
 """
 
+CHAT_JS = r"""let chatWith='';
+const chatCfg=()=>CHAT.find(x=>x.kind==='cfg'&&x.co===coOf(me));
+const chatMode=()=>{const c=chatCfg();return c&&(c.mode==='mgr'||c.mode==='all')?c.mode:'admin'};
+const chatOn=()=>{if(!me||me.role==='superadmin')return false;const a=emp(coOf(me));return !!(a&&a.chatEnabled===true)};
+const chatPair=(a,b)=>{if(!a||!b||a.id===b.id)return false;if(a.role==='admin'||b.role==='admin')return true;const m=chatMode();return m==='all'||(m==='mgr'&&(a.role==='manager'||b.role==='manager'))};
+const chatPeople=()=>E.filter(x=>x.id!==me.id&&x.role!=='superadmin'&&x.active!==false&&coOf(x)===coOf(me)&&chatPair(me,x));
+const chatMsgs=id=>CHAT.filter(x=>x.kind==='msg'&&((x.from===me.id&&x.to===id)||(x.from===id&&x.to===me.id))).sort((a,b)=>String(a.at).localeCompare(String(b.at)));
+const chatRKey=()=>'chat_read_'+(me?me.id:'');
+const chatReads=()=>{try{return JSON.parse(localStorage.getItem(chatRKey())||'{}')}catch(e){return {}}};
+const chatMark=id=>{try{const r=chatReads(),m=chatMsgs(id),l=m.length?m[m.length-1].at:'';if(l){r[id]=l;localStorage.setItem(chatRKey(),JSON.stringify(r))}}catch(e){}};
+const chatUnread=id=>{const r=chatReads()[id]||'';return CHAT.filter(x=>x.kind==='msg'&&x.from===id&&x.to===me.id&&String(x.at)>r).length};
+const chatUnreadAll=()=>chatPeople().reduce((s,x)=>s+chatUnread(x.id),0);
+const chatT=()=>chatOn()?[['chat','Chat'+(chatUnreadAll()?' ('+chatUnreadAll()+')':'')]]:[];
+const chatTm=a=>new Date(a).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'});
+const chatDay=a=>{const d=new Date(a),t=new Date(),y=new Date(t.getFullYear(),t.getMonth(),t.getDate()-1),s=x=>x.toDateString();return s(d)===s(t)?'Today':s(d)===s(y)?'Yesterday':d.toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})};
+const chatInit=n=>(String(n||'?').trim().split(/\s+/).map(w=>w[0]).slice(0,2).join('')||'?').toUpperCase();
+const roleLbl=r=>r==='admin'?'Admin':r==='manager'?'Manager':'Employee';
+function chatListHtml(q){q=(q||'').toLowerCase();
+ const L=chatPeople().map(x=>{const m=chatMsgs(x.id);return {x:x,l:m[m.length-1],u:chatUnread(x.id)}}).filter(o=>!q||String(o.x.name||'').toLowerCase().includes(q)||String(o.x.id||'').toLowerCase().includes(q)).sort((a,b)=>(b.l?String(b.l.at):'').localeCompare(a.l?String(a.l.at):'')||String(a.x.name).localeCompare(String(b.x.name)));
+ if(!L.length)return '<p class="mut" style="margin:6px 4px">'+(q?'No one found.':'There is no one you can chat with yet.')+'</p>';
+ return L.map(o=>'<div class="cli'+(o.x.id===chatWith?' on':'')+'" data-a="chatOpen" data-i="'+esc(o.x.id)+'"><span class="av r_'+esc(o.x.role)+'">'+esc(chatInit(o.x.name))+'</span><span class="ci"><b>'+esc(o.x.name)+'</b><span class="mut">'+roleLbl(o.x.role)+(o.l?' &middot; '+esc((o.l.from===me.id?'You: ':'')+String(o.l.text).slice(0,34)):'')+'</span></span>'+(o.u?'<span class="ub">'+o.u+'</span>':(o.l?'<span class="mut ct">'+esc(chatTm(o.l.at))+'</span>':''))+'</div>').join('')}
+function chatMsgHtml(){const m=chatMsgs(chatWith);if(!m.length)return '<p class="mut" style="margin:auto;text-align:center">No messages yet. Say hello!</p>';let last='',h='';
+ m.forEach(x=>{const d=chatDay(x.at);if(d!==last){h+='<div class="dy">'+esc(d)+'</div>';last=d}h+='<div class="mb '+(x.from===me.id?'me':'th')+'">'+esc(x.text)+'<span class="tm">'+esc(chatTm(x.at))+'</span></div>'});return h}
+function chatBadge(){const b=document.querySelector('[data-a="tab"][data-t="chat"]');if(b){const n=chatUnreadAll();b.textContent='Chat'+(n?' ('+n+')':'')}}
+function chatPost(){const m=$('chatmsgs');if(m){m.scrollTop=m.scrollHeight;chatMark(chatWith)}chatBadge()}
+function chatLive(){if(tab!=='chat'||!chatOn())return false;const l=$('chatlist');if(!l)return false;
+ const q=$('chatq');l.innerHTML=chatListHtml(q?q.value:'');
+ const m=$('chatmsgs');if(m){const near=m.scrollHeight-m.scrollTop-m.clientHeight<90;m.innerHTML=chatMsgHtml();if(near)m.scrollTop=m.scrollHeight;chatMark(chatWith)}
+ chatBadge();return true}
+function vChat(){if(!chatOn())return '<div class="card"><h2>Chat</h2><p class="mut" style="margin:0">Chat is not enabled for your company.</p></div>';
+ const w=chatWith&&chatPeople().find(x=>x.id===chatWith);if(!w)chatWith='';setTimeout(chatPost,0);
+ return '<div class="chat'+(chatWith?' open':'')+'"><div class="card cl"><h2>Chat</h2><input id="chatq" placeholder="Search name or ID" autocomplete="off" style="margin-bottom:8px"><div id="chatlist">'+chatListHtml('')+'</div></div>'
+  +'<div class="card cv">'+(w?'<div class="chh"><button class="s cb2" data-a="chatBack" aria-label="Back">&larr;</button><span class="av r_'+esc(w.role)+'">'+esc(chatInit(w.name))+'</span><span class="ci"><b>'+esc(w.name)+'</b><span class="mut">'+roleLbl(w.role)+(w.dept?' &middot; '+esc(w.dept):'')+'</span></span></div><div id="chatmsgs" class="cm">'+chatMsgHtml()+'</div><div class="cin"><input id="chatin" maxlength="1000" placeholder="Type a message" autocomplete="off"><button data-a="chatSend">Send</button></div><div class="err" id="chaterr"></div>'
+   :'<p class="mut" style="margin:40px 0;text-align:center">Choose a person to start chatting.</p>')+'</div></div>'}
+const CHATOPT=[['admin','The Admin only'],['mgr','The Admin and Managers'],['all','The Admin, Managers and other Employees']];
+function chatSetCard(){if(me.role!=='admin')return '';
+ return '<div class="card"><h2>Chat</h2>'+(chatOn()?'<p class="mut">Choose who your employees can chat with. The Admin can always chat with everyone. Messages are private between the two people.</p><div class="row"><div><label for="ch_mode">Employees can chat with</label><select id="ch_mode">'+CHATOPT.map(o=>'<option value="'+o[0]+'"'+(chatMode()===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></div><div style="flex:0 0 auto;min-width:0"><button data-a="chatSaveMode">Save</button></div></div><div class="err" id="er12"></div>':'<p class="mut" style="margin:0">Chat is not enabled for your company. Please ask the Super Admin to enable it.</p>')+'</div>'}
+"""
+
+CHAT_ACTS = r""" chatOpen(d){chatWith=d.i;chatMark(d.i);render(1);setTimeout(()=>{const i=$('chatin');if(i&&window.innerWidth>760)i.focus()},60)},
+ chatBack(){chatWith='';render(1)},
+ async chatSend(){const w=chatWith&&emp(chatWith),i=$('chatin'),er=$('chaterr');if(!w||!i||!chatOn()||!chatPair(me,w))return;const t=(i.value||'').trim();if(!t)return;
+  if((typeof offlineMode!=='undefined'&&offlineMode)||navigator.onLine===false){er.textContent='You are offline. Chat needs the internet.';return}
+  const at=new Date().toISOString(),id='M_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,6),dd={kind:'msg',co:coOf(me),from:me.id,to:w.id,text:t.slice(0,1000),at:at};
+  er.textContent='';i.value='';rows.chats[id]=dd;push('chats');chatLive();
+  const r=await sb.from('hrms_docs').insert({coll:'chats',id:id,data:dd});
+  if(r.error){delete rows.chats[id];push('chats');chatLive();const e2=$('chaterr'),i2=$('chatin');if(i2&&!i2.value)i2.value=t;if(e2)e2.textContent='Message not sent: '+r.error.message}},
+ async chatSaveMode(){if(me.role!=='admin')return;const m=$('er12'),v=$('ch_mode').value;if(!['admin','mgr','all'].includes(v))return;
+  try{await db.collection('chats').doc('CFG_'+me.id).set({kind:'cfg',co:me.id,mode:v,updated:new Date().toISOString(),by:me.id});note='Chat setting saved.';render(1)}catch(e){m.textContent=e.message}},
+"""
+
+CHAT_CSS = """.chat{display:grid;grid-template-columns:310px 1fr;gap:14px;align-items:start;margin-bottom:16px}.chat .card{margin:0}
+.cl{padding:14px}.cli{display:flex;align-items:center;gap:10px;padding:9px 8px;border-radius:14px;cursor:pointer;border:1px solid transparent}
+.cli:hover{background:var(--hov)}.cli.on{background:var(--th);border-color:var(--bd)}
+.ci{flex:1;min-width:0;display:flex;flex-direction:column}.ci b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ci .mut{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
+.av{flex:none;width:40px;height:40px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:14px;background:var(--grad)}
+.av.r_admin{background:linear-gradient(135deg,#2563eb,#4f46e5)}.av.r_manager{background:linear-gradient(135deg,#0d9488,#0891b2)}.av.r_employee{background:linear-gradient(135deg,#059669,#10b981)}
+.ub{flex:none;min-width:22px;height:22px;border-radius:99px;background:#ef4444;color:#fff;font-weight:800;font-size:12px;display:inline-flex;align-items:center;justify-content:center;padding:0 6px}
+.ct{flex:none;font-size:11px}
+.chh{display:flex;align-items:center;gap:10px;padding-bottom:10px;margin-bottom:8px;border-bottom:1px solid var(--bd)}.cb2{display:none;padding:6px 12px}
+.cm{height:min(56vh,480px);overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:4px 2px}
+.mb{max-width:78%;padding:8px 12px 6px;border-radius:18px;line-height:1.4;overflow-wrap:anywhere;white-space:pre-wrap}
+.mb .tm{display:block;font-size:10.5px;opacity:.7;margin-top:2px;text-align:right}
+.mb.me{align-self:flex-end;background:var(--grad);color:#fff;border-bottom-right-radius:6px}
+.mb.th{align-self:flex-start;background:rgba(127,127,170,.16);border-bottom-left-radius:6px}
+.dy{align-self:center;font-size:11.5px;color:var(--mut);background:var(--th);padding:2px 10px;border-radius:99px;margin:6px 0}
+.cin{display:flex;gap:8px;margin-top:10px}.cin input{flex:1}
+@media (max-width:760px){.chat{grid-template-columns:1fr}.chat.open .cl{display:none}.chat:not(.open) .cv{display:none}.cb2{display:inline-block}}
+"""
 SW_JS = r"""const V='hrms-__V__';
 const CORE=['/','/manifest.webmanifest','/icon.png'];
 const EXT=['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js','https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js'];
@@ -733,11 +803,11 @@ def main():
         s = s[:i] + new + s[j:]
 
     rep('<script>\nconst LOGO=', CDN)
-    cut("(async()=>{\n  try{db=await claude.use('db')}", 'function render(f){', NEW_INIT + PAY_JS + PROF_JS + OFFLINE_JS + LET_JS + CAL_JS + REG_JS)
+    cut("(async()=>{\n  try{db=await claude.use('db')}", 'function render(f){', NEW_INIT + PAY_JS + PROF_JS + OFFLINE_JS + LET_JS + CAL_JS + REG_JS + CHAT_JS)
     cut('  if(!(ld.e&&ld.a&&ld.l&&ld.h)){R.innerHTML=', '  const SA=me.role===', NEW_GATE)
     rep("hol:vHol}[tab])();", "hol:vHol}[tab])()+pinCard();")
     rep("({day:vDay,leave:vLeave", "({day:vDayCal,leave:vLeave")
-    cut(' async setup(){', " tab(d){tab=d.t", NEW_ACTS + LET_ACTS + REG_ACTS)
+    cut(' async setup(){', " tab(d){tab=d.t", NEW_ACTS + LET_ACTS + REG_ACTS + CHAT_ACTS)
     # setup + login screens
     rep("fld('PIN (min 4 digits)','sp','password')+'</div><p><button data-a=\"setup\">Create Super Admin</button></p>",
         "fld('PIN (min 4 digits)','sp','password')+fld('Setup key','sk','password')+'</div><p><button data-a=\"setup\">Create Super Admin</button> <button class=\"s\" data-a=\"hideSetup\">Back</button></p>")
@@ -749,7 +819,7 @@ def main():
     cut("  try{await db.collection('employees').doc(i).update({pin:await hash(i,p)});pinMsg=", " async tog(d){",
         "  const m=await fn({action:'resetPin',id:i,pin:p});pinMsg=m?'Could not reset: '+m:'PIN reset for '+t.name+' ('+i+').';render(1)},\n")
     cut("  try{await db.collection('employees').doc(i).set({name:n,company:c,", " editRules(d){",
-        "  const mv=$('sa_m').value.trim(),mx=mv===''?null:parseInt(mv,10);if(mx!==null&&(isNaN(mx)||mx<0))return er('Employee limit must be 0 or more, or blank for no limit.');\n  const rs0=($('sa_r').value||'0').trim(),rg0=rs0===''?0:parseInt(rs0,10);if(isNaN(rg0)||rg0<0||rg0>31)return er('Regularization days must be between 0 and 31.');const m=await fn({action:'createAdmin',id:i,company:c,name:n,pin:p,rules:R,maxEmployees:mx});if(m)return er(m);await loadAll();if(rg0>0){try{await db.collection('employees').doc(i).update({regLimit:rg0})}catch(e){}}['sa_i','sa_c','sa_n','sa_p'].forEach(k=>$(k).value='');er('Admin '+i+' created for '+c+'.')},\n")
+        "  const mv=$('sa_m').value.trim(),mx=mv===''?null:parseInt(mv,10);if(mx!==null&&(isNaN(mx)||mx<0))return er('Employee limit must be 0 or more, or blank for no limit.');\n  const ch0=$('sa_ch').checked,rs0=($('sa_r').value||'0').trim(),rg0=rs0===''?0:parseInt(rs0,10);if(isNaN(rg0)||rg0<0||rg0>31)return er('Regularization days must be between 0 and 31.');const m=await fn({action:'createAdmin',id:i,company:c,name:n,pin:p,rules:R,maxEmployees:mx});if(m)return er(m);await loadAll();{const up={};if(rg0>0)up.regLimit=rg0;if(ch0)up.chatEnabled=true;if(Object.keys(up).length){try{await db.collection('employees').doc(i).update(up)}catch(e){}}}['sa_i','sa_c','sa_n','sa_p'].forEach(k=>$(k).value='');er('Admin '+i+' created for '+c+'.')},\n")
     cut("  try{await db.collection('employees').doc(i).update({pin:await hash(i,p)});$('sa_rp')", " hy(d){",
         "  const r=await fn({action:'resetPin',id:i,pin:p});if(r){m.textContent=r;return}$('sa_rp').value='';m.textContent='PIN reset for '+i+'.'},\n")
     # ---- new look (colours, cards, buttons, tables) ----
@@ -776,8 +846,15 @@ def main():
     rep("""(x.rules&&x.rules.punchMode==='both'?'Online + offline':'Online only')+'</td>""",
         """(x.rules&&x.rules.punchMode==='both'?'Online + offline':'Online only')+'</td><td>'+(x.regLimit>0?x.regLimit+' day'+(x.regLimit===1?'':'s'):'Not allowed')+'</td>""")
     rep("""\n  try{await db.collection('employees').doc(editCo).update({rules:R,company:c,maxEmployees:mx});""",
-        """\n  const rgs=($('ec_r').value||'0').trim(),rgv=rgs===''?0:parseInt(rgs,10);if(isNaN(rgv)||rgv<0||rgv>31){m.textContent='Regularization days must be between 0 and 31.';return}\n  try{await db.collection('employees').doc(editCo).update({rules:R,company:c,maxEmployees:mx,regLimit:rgv});""")
+        """\n  const rgs=($('ec_r').value||'0').trim(),rgv=rgs===''?0:parseInt(rgs,10);if(isNaN(rgv)||rgv<0||rgv>31){m.textContent='Regularization days must be between 0 and 31.';return}\n  try{await db.collection('employees').doc(editCo).update({rules:R,company:c,maxEmployees:mx,regLimit:rgv,chatEnabled:!!$('ec_ch').checked});""")
     rep("""'+limitTxt()+'</p></div>""","""'+limitTxt()+'</p><p class="mut"><b>Attendance regularization:</b> '+regTxt()+'</p></div>""")
+    # ---- chat: Super Admin switches it on per company, Admin chooses who employees can chat with ----
+    rep("""fld('Regularization days per employee per month (0 = not allowed)','sa_r','number','min="0" max="31" step="1" value="0"')""",
+        """fld('Regularization days per employee per month (0 = not allowed)','sa_r','number','min="0" max="31" step="1" value="0"')+'<div>'+chk('Enable chat for this company','sa_ch',false)+'</div>'""")
+    rep("""fld('Regularization days per employee per month (0 = not allowed)','ec_r','number','min="0" max="31" step="1" value="'+(ed.regLimit==null?0:ed.regLimit)+'"')""",
+        """fld('Regularization days per employee per month (0 = not allowed)','ec_r','number','min="0" max="31" step="1" value="'+(ed.regLimit==null?0:ed.regLimit)+'"')+'<div>'+chk('Enable chat for this company','ec_ch',ed.chatEnabled===true)+'</div>'""")
+    rep("'Regularization / month','Status',''","'Regularization / month','Chat','Status',''")
+    rep("""(x.regLimit>0?x.regLimit+' day'+(x.regLimit===1?'':'s'):'Not allowed')+'</td>""","""(x.regLimit>0?x.regLimit+' day'+(x.regLimit===1?'':'s'):'Not allowed')+'</td><td>'+(x.chatEnabled===true?'On':'Off')+'</td>""")
     # ---- profile / documents: do not wipe a half-filled form ----
     rep("if(!f&&/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)){dirty=1;return}",
         "if(!f&&(/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)||formBusy())){dirty=1;return}")
@@ -811,7 +888,12 @@ def main():
     rep("""<button class="s" data-a="tog" data-i="'+esc(x.id)+'">""",
         """<button class="s" data-a="editEmp" data-i="'+esc(x.id)+'">Edit</button> <button class="s" data-a="editProf" data-i="'+esc(x.id)+'">Profile</button> <button class="s" data-a="tog" data-i="'+esc(x.id)+'">""")
     rep("""<div class="card"><h2>Create employee ID</h2>""",
-        """'+editEmpCard()+profCard()+'<div class="card"><h2>Create employee ID</h2>""")
+        """'+chatSetCard()+editEmpCard()+profCard()+'<div class="card"><h2>Create employee ID</h2>""")
+    # ---- chat: tab, page and styles (must run after the tabs are built) ----
+    rep("T.push(['emps','Employees'],['pay','Payroll'],['letters','Letters'],['rep','Reports'])","T.push(['emps','Employees'],['pay','Payroll'],['letters','Letters'],['rep','Reports'],...chatT())")
+    rep("T.push(['slip','Payslips'],['letters','My Letters'],['prof','My Profile'])","T.push(['slip','Payslips'],['letters','My Letters'],['prof','My Profile'],...chatT())")
+    rep("pay:vPay,slip:vSlip,prof:vMyProf,letters:vLet}","pay:vPay,slip:vSlip,prof:vMyProf,letters:vLet,chat:vChat}")
+    rep("@media (prefers-reduced-motion:reduce){.card{animation:none}button{transition:none}}\n","@media (prefers-reduced-motion:reduce){.card{animation:none}button{transition:none}}\n"+CHAT_CSS)
     import os, re, base64, time
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     open(out, 'w', encoding='utf-8').write(s)
